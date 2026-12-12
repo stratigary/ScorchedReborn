@@ -4,7 +4,11 @@
   "description": "Turn-based artillery battle game",
   "main": "index.html",
   "scripts": {
-    "dev": "npx http-server -p 8082 -c-1"
+    "dev": "npx http-server -p 8082 -c-1",
+    "test": "node tests/smoke.js && node tests/smoke3d.js",
+    "test:2d": "node tests/smoke.js",
+    "test:3d": "node tests/smoke3d.js",
+    "vendor:three": "npm install --no-save three@0.187.0 esbuild && npx esbuild tools/three-entry.js --bundle --format=iife --global-name=THREE --minify --legal-comments=inline \"--banner:js=/*! three.js r187 (https://threejs.org) | MIT License, see vendor/LICENSE-three.txt */\" --outfile=vendor/three.bundle.min.js"
   },
   "devDependencies": {
     "http-server": "^14.1.1"

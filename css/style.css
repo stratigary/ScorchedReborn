@@ -93,6 +93,11 @@ html, body {
 .btn:hover { border-color: var(--neon); color: #fff; box-shadow: 0 0 14px rgba(57,255,106,0.35); }
 .btn-primary { background: #12331d; border-color: var(--neon-dim); color: var(--neon); }
 .btn.hidden { display: none; }
+.btn-3d {
+  text-decoration: none; display: inline-block;
+  background: linear-gradient(135deg, #0e2a3d, #12331d); border-color: #7fd4ff; color: #9fe8ff;
+}
+.btn-3d:hover { border-color: #7fd4ff; box-shadow: 0 0 16px rgba(127,212,255,0.5); }
 
 .help { font-size: 11px; color: #62788f; line-height: 1.7; }
 

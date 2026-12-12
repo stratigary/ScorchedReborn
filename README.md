@@ -1,13 +1,15 @@
 # Scorched Reborn
 
-A modern, polished 2D turn-based artillery battle game for the browser, inspired by
-Scorched Earth and Worms. Pure HTML5 Canvas + CSS + vanilla JavaScript — no
-dependencies, no build step, no external assets (all audio is synthesized live
-via the Web Audio API).
+A modern, polished turn-based artillery battle game for the browser, inspired by
+Scorched Earth and Worms. Play the classic 2D side-view game, or take the fight
+to a fully 3D battlefield. Vanilla JavaScript, no build step, no external assets
+(all audio is synthesized live via the Web Audio API). The 3D mode ships a
+vendored, prebuilt copy of three.js, so it needs no install either.
 
 ## Play
 
-Open `index.html` in any modern browser, or serve the folder:
+Open `index.html` (classic 2D) or `3d.html` (3D) in any modern browser, or
+serve the folder:
 
 ```sh
 python3 -m http.server 8000
@@ -25,6 +27,38 @@ python3 -m http.server 8000
 | Q / E / Tab | Cycle weapons |
 | X | Activate shield generator |
 | ESC | Pause (controls reference, wrap/sound toggles, volume sliders, save & quit) |
+
+## 3D mode
+
+`3d.html` (or **PLAY IN 3D** on the 2D menu) plays the same game on a 3D
+battlefield: a 1536×1536 deformable heightfield with spherical craters,
+dirt mounds, fissures and landslides; aiming in bearing *and* elevation; a 2D
+wind vector that pushes shells sideways; and all 18 weapons rebuilt in 3D
+(MIRV fans, vortex pulls, orbital MASER and rod strikes, mushroom clouds,
+the map-wide neutron pulse). It reuses the 2D game's items, shop, XP, sayings,
+audio and AI profiles; the bots search bearing, elevation and power and correct
+for crosswind. Saves are kept separate from the 2D game's.
+
+The renderer uses WebGL with shadows, bloom, a per-theme sky, a surrounding
+sea, lava or grid, GPU particles and weather. The HUD shows a
+camera-relative wind compass, a tactical minimap and, with the Target Computer,
+a predicted trajectory. **Graphics quality** (menu or pause screen) trades
+resolution, shadows and bloom for speed.
+
+| Key | Action |
+| --- | --- |
+| ← / → | Turn the turret (bearing) |
+| ↑ / ↓ | Raise / lower the barrel (elevation 0°–90°) |
+| R / F (or PgUp / PgDn, = / −) | Power up / down |
+| Shift + any of the above | Fine adjustment |
+| SPACE | Fire (hold to charge power) |
+| W / S | Drive forward / back (costs fuel) |
+| A / D | Turn the hull |
+| Q / E / Tab | Cycle weapons |
+| X | Activate shield |
+| C | Cycle camera: aim, orbit, overview |
+| Mouse drag / wheel | Orbit / zoom the camera |
+| ESC | Pause |
 
 ## Features
 
@@ -83,14 +117,35 @@ js/
   game.js         round/turn state machine, combat resolution, HUD, render
   main.js         bootstrap, input, menus, fixed-step game loop
 tests/smoke.js    headless smoke test (node tests/smoke.js)
+
+3d.html           3D shell (loads the shared js/ modules, then js3d/)
+css/style3d.css   3D overlay styling
+js3d/
+  core3d.js       world constants, vector helpers, per-theme 3D lighting
+  terrain3d.js    2D heightfield: craters, mounds, fissures, landslides, saves
+  fx3d.js         renderer-agnostic particles, rings, fireballs, mushroom clouds
+  tank3d.js       Tank subclass: heading, bearing, driving, 3D muzzle
+  projectile3d.js 3D shells and hazards for every weapon
+  ai3d.js         bearing/elevation/power search with crosswind correction
+  game3d.js       round/turn state machine, combat, simulation for aim guides
+  render3d.js     three.js scene: terrain, sky, sea, tanks, FX, cameras
+  hud3d.js        2D overlay: panels, wind compass, minimap, name tags
+  main3d.js       bootstrap, input, menus, fixed-step loop
+vendor/three.bundle.min.js  prebuilt three.js r187 (MIT, see LICENSE-three.txt)
+tools/three-entry.js        entry for rebuilding it: npm run vendor:three
+tests/smoke3d.js  headless 3D smoke test (node tests/smoke3d.js)
 ```
 
 ## Testing
 
 ```sh
-node tests/smoke.js
+npm test          # both suites; or node tests/smoke.js / node tests/smoke3d.js
 ```
 
-Runs a full bot-vs-bot match (all four AI profiles), a save/restore round-trip,
+The 2D test runs a full bot-vs-bot match (all four AI profiles), a save/restore round-trip,
 and fires every weapon in the catalog through a stubbed canvas, asserting the
 match reaches completion without runtime errors.
+
+The 3D test checks the heightfield, a full four-bot match, John Wick's aim in calm
+and crosswind, six-player spawns, save/restore, every weapon, burying, fall damage,
+nukes, magnetic shields, MIRVs, the neutron pulse and driving, all without a GPU.
