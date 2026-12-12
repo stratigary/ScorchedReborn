@@ -155,18 +155,20 @@ class Tank {
       // On the ground. If soil piled up ABOVE us (dirt bomb / landslide), stay
       // put — we are buried under the mound, not lifted on top of it.
       if (ground >= this.y - 1.5) this.y = ground;
-      this.falling = false;
+      // a fall that ends inside the tolerance (a parachute sinks only ~1.3 a
+      // tick) is still a landing: it packs the chute away
+      if (this.falling || this.chuteActive) return this._land(terrain, false);
       this.vy = 0;
     }
     this._updateBuried(terrain);
     return null;
   }
 
-  _land(terrain) {
+  _land(terrain, snap = true) {
     const impact = this.vy;
     this.falling = false;
     this.vy = 0;
-    this.y = terrain.heightAt(this.x);
+    if (snap) this.y = terrain.heightAt(this.x);
     let result = null;
     if (this.chuteActive) {
       this.consumeAmmo('parachute');

@@ -179,6 +179,18 @@ vm.runInContext(`
     console.log('all ' + WEAPONS.length + ' weapons fired');
   }
 
+  /* --- a parachute is packed away on landing (it sinks less than the ground tolerance per tick) --- */
+  for (let k = 0; k < 20; k++) {
+    const ter = new Terrain3D(5); ter.h.fill(200);
+    const t = new Tank3D('C', '#f00', 700, 700, 'human');
+    t.inventory.parachute = 2; t.y = 500 + Math.random() * 400;
+    let chuted = false;
+    for (let i = 0; i < 60 * 20; i++) { t.updatePhysics(dt, ter); chuted = chuted || t.chuteActive; }
+    assert(chuted, 'parachute never opened');
+    assert(!t.chuteActive && !t.falling && Math.abs(t.y - 200) < 0.01, 'parachute still out after landing (y ' + t.y + ')');
+    assert(t.ammo('parachute') === 1, 'parachute not used up: ' + t.ammo('parachute'));
+  }
+
   /* --- dirt buries, not lifts --- */
   {
     const g5 = flatGame([{ name: 'D1', type: 'human' }, { name: 'D2', type: 'human' }]);

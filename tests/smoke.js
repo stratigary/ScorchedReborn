@@ -344,5 +344,18 @@ vm.runInContext(`
   });
   if (gwc.wind !== 0) throw new Error('calm weather did not force wind to 0');
 
+  // a parachute is packed away on landing (it sinks less than the ground tolerance per tick)
+  for (let k = 0; k < 20; k++) {
+    const ter = new Terrain(7);
+    const ct = new Tank({ name: 'C', color: '#f00', x: 600 });
+    ct.inventory.parachute = 2;
+    ct.y = ter.heightAt(600) - 300 - Math.random() * 300;
+    let chuted = false;
+    for (let i = 0; i < 60 * 20; i++) { ct.updatePhysics(dt, ter); chuted = chuted || ct.chuteActive; }
+    if (!chuted) throw new Error('parachute never opened');
+    if (ct.chuteActive || ct.falling) throw new Error('parachute still out after landing');
+    if (ct.ammo('parachute') !== 1) throw new Error('parachute not used up: ' + ct.ammo('parachute'));
+  }
+
   console.log('SMOKE OK — ticks: ' + ticks + ', shops: ' + shopOpens);
 `, sandbox, { filename: 'smoke-driver' });
