@@ -62,12 +62,17 @@ const SoundBank3D = {
   },
 
   async _discover() {
-    let names = [];
+    let names = [], listed = false;
     try {
       const r = await fetch(this.dir, { cache: 'no-store' });
-      if (r.ok) names = this._parseListing(await r.text());
+      if (r.ok) {
+        const html = await r.text();
+        listed = /<a\s[^>]*href=/i.test(html);     // the server lists folders: trust it, even if empty
+        names = this._parseListing(html);
+      }
     } catch (e) { /* no listing */ }
-    if (!names.length) {
+    // no folder listing (static hosts): fall back to a hand-written manifest
+    if (!listed) {
       try {
         const r = await fetch(this.dir + 'sounds.json', { cache: 'no-store' });
         if (r.ok) {

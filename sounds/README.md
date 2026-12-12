@@ -5,6 +5,11 @@ of its built-in synthesized sounds. They are still placed in the 3D world:
 distant blasts arrive late and muffled, echo off the landscape, and slow down
 in the kill cam and replays.
 
+Weapon sounds (every weapon's firing, flight and explosion) come from
+`sfx.js`, whose own samples go in [`../audio/`](../audio/README.md). The
+explosion and cannon slots below are used for blasts that aren't a weapon's
+(exploding barrels, wrecks) and for weapons only if `sfx.js` is missing.
+
 The start of the file name decides what a file is used for:
 
 | File name starts with | Used for |

@@ -116,15 +116,32 @@
   }
   buildSlots();
 
+  /* ---------- weapon sounds (sfx.js) ---------- */
+
+  // the EFFECTS slider drives both engines; 0.85 is sfx.js's own default level
+  function weaponSfxVolume() { return 0.85 * AudioEngine.sfxVol; }
+  // the first gesture creates its AudioContext and loads audio/ (once)
+  function unlockWeaponSfx() {
+    const first = !WeaponSFX3D.unlocked;
+    WeaponSFX3D.unlock();
+    if (first) {
+      WeaponSFX3D.setVolume(weaponSfxVolume());
+      WeaponSFX3D.setMuted(inMenu ? !document.getElementById('opt-sound').checked : !game.settings.sound);
+    }
+  }
+  window.addEventListener('pointerdown', unlockWeaponSfx);
+
   /* ---------- menu actions ---------- */
 
   function startMatch() {
     AudioEngine.init();
     AudioEngine.resume();
+    unlockWeaponSfx();
     const players = Array.from(elSlots.children).map(r => r._get()).filter(Boolean);
     if (players.length < 2) return;
     const sound = document.getElementById('opt-sound').checked;
     AudioEngine.setEnabled(sound);
+    WeaponSFX3D.setMuted(!sound);
     const cashOpt = document.getElementById('opt-cash').value;
     const mode = document.getElementById('opt-mode').value;
     if (mode === 'behemoth') players.push({ name: 'THE BEHEMOTH', type: 'behemoth' });
@@ -149,8 +166,10 @@
     AudioEngine.resume();
     const data = SaveSystem.loadMatch();
     if (!data) { btnResume.classList.add('hidden'); return; }
+    unlockWeaponSfx();
     game.restore(data);
     AudioEngine.setEnabled(game.settings.sound);
+    WeaponSFX3D.setMuted(!game.settings.sound);
     if (game.settings.sound) AudioEngine.startMusic();
     inMenu = false;
     elMenu.classList.add('hidden');
@@ -193,6 +212,7 @@
 
   game.onGameOver = (standings) => {
     AudioEngine.humReset();
+    WeaponSFX3D.stopAll();
     document.getElementById('go-title').textContent = standings.length ? `${standings[0].name} WINS THE WAR` : 'GAME OVER';
     document.getElementById('go-standings').innerHTML = standings.map((s, i) =>
       `<div><span class="st-name" style="color:${s.color}">${i + 1}. ${s.name}</span>` +
@@ -203,6 +223,7 @@
   function backToMenu() {
     inMenu = true;
     Audio3D.reset();
+    WeaponSFX3D.stopAll();
     game.phase = 'idle';
     AudioEngine.stopMusic();
     AudioEngine.humReset();
@@ -227,7 +248,11 @@
     sliderSfxVal.textContent = sliderSfx.value;
   }
   sliderMusic.addEventListener('input', () => { AudioEngine.setMusicVolume(sliderMusic.value / 100); sliderMusicVal.textContent = sliderMusic.value; });
-  sliderSfx.addEventListener('input', () => { AudioEngine.setSfxVolume(sliderSfx.value / 100); sliderSfxVal.textContent = sliderSfx.value; });
+  sliderSfx.addEventListener('input', () => {
+    AudioEngine.setSfxVolume(sliderSfx.value / 100);
+    WeaponSFX3D.setVolume(weaponSfxVolume());
+    sliderSfxVal.textContent = sliderSfx.value;
+  });
   sliderSfx.addEventListener('change', () => AudioEngine.click());
 
   function setPaused(on) {
@@ -235,6 +260,7 @@
     paused = on;
     elPause.classList.toggle('hidden', !on);
     Audio3D.setPaused(on);
+    WeaponSFX3D.setPaused(on);
     if (on) {
       document.getElementById('pause-sound').checked = game.settings.sound;
       document.getElementById('pause-quality').value = quality;
@@ -245,6 +271,7 @@
   document.getElementById('pause-sound').addEventListener('change', e => {
     game.settings.sound = e.target.checked;
     AudioEngine.setEnabled(e.target.checked);
+    WeaponSFX3D.setMuted(!e.target.checked);
     if (e.target.checked) AudioEngine.startMusic(); else AudioEngine.stopMusic();
   });
   document.getElementById('pause-quality').addEventListener('change', e => setQuality(e.target.value));
@@ -265,6 +292,7 @@
   function startReplay() {
     if (replay || !Replay3D.canPlay(game)) { if (!replay) hud.flashToast('NO SHOT TO REPLAY YET'); return; }
     charging = false;
+    WeaponSFX3D.stopAll();
     replay = new ReplayPlayer3D(Replay3D.last, game);
     replay.start();
     renderer.replay = replay;
@@ -274,6 +302,7 @@
     if (!replay) return;
     replay.stop();
     replay = null;
+    WeaponSFX3D.stopAll();
     renderer.replay = null;
   }
 
@@ -287,6 +316,7 @@
   window.addEventListener('keydown', (e) => {
     AudioEngine.init();
     AudioEngine.resume();
+    unlockWeaponSfx();
     ensureSlowMoFilter();
     if (replay && (e.code === 'Escape' || e.code === 'KeyV' || e.code === 'Space')) {
       stopReplay();

@@ -117,6 +117,7 @@ class Game3D {
     Replay3D.clear();
     FX3D.reset();
     AudioEngine.humReset();
+    WeaponSFX3D.stopAll();
 
     // tanks on a jittered ring around the centre, in shuffled order
     const n = this.tanks.length;
@@ -246,6 +247,7 @@ class Game3D {
 
   _afterRoundEnd() {
     if (this.round >= this.totalRounds) { this.endMatch(); return; }
+    WeaponSFX3D.stopAll();
     this.phase = 'shop';
     for (const t of this.tanks) if (t.isBot) botShop(t, this);
     SaveSystem.saveMatch(this);
@@ -255,6 +257,7 @@ class Game3D {
   endMatch() {
     this.phase = 'over';
     SaveSystem.clearMatch();
+    WeaponSFX3D.stopAll();
     if (!this.settings.noLevels) for (const t of this.tanks) SaveSystem.saveProfile(t.name, t.xp);
     const standings = [...this.tanks].sort((a, b) => b.score - a.score)
       .map(t => ({ name: t.name, score: t.score, level: t.level, color: t.color, type: t.type }));
@@ -304,7 +307,9 @@ class Game3D {
     this.terrainWait = 0;
     {
       const m0 = tank.muzzle(0);
-      Audio3D.launch(m0.x, m0.y, m0.z, Utils.clamp((def.radius || 24) / 80, 0.3, 1) * (tank.isBoss ? 1.3 : 1), def.special === 'railgun' ? 'rail' : 'cannon');
+      if (!WeaponSFX3D.launch(def, m0.x, m0.y, m0.z)) {
+        Audio3D.launch(m0.x, m0.y, m0.z, Utils.clamp((def.radius || 24) / 80, 0.3, 1) * (tank.isBoss ? 1.3 : 1), def.special === 'railgun' ? 'rail' : 'cannon');
+      }
     }
 
     let speed = tank.power * SPEED_PER_POWER3D;
@@ -338,14 +343,19 @@ class Game3D {
 
   /* ================= combat resolution ================= */
 
-  applyExplosion(x, y, z, def, owner, { direct = null, isSub = false } = {}) {
+  applyExplosion(x, y, z, def, owner, { direct = null, isSub = false, sfx = 'impact', sfxMeta = 1, silent = false } = {}) {
     const r = def.radius || 24;
     this.terrain.crater(x, y, z, r * 0.92);
     FX3D.explosion(x, y, z, r, this.theme.soilTop, { nuclear: !!def.nuclear });
     this._blastScenery(x, y, z, r);
     Replay3D.noteBlast();
     FX3D.addShake(def.shake || r * 0.12);
-    Audio3D.explosion(x, y, z, Utils.clamp(r / 110, 0.15, 1.2), { nuclear: !!def.nuclear });
+    if (!silent) {
+      // weapons are voiced by sfx.js (via WeaponSFX3D); anything else, or no sfx.js, by Audio3D
+      const size = Utils.clamp(r / 110, 0.15, 1.2);
+      const handled = sfx === 'special' ? WeaponSFX3D.special(def, x, y, z, sfxMeta) : WeaponSFX3D.impact(def, x, y, z, size);
+      if (!handled) Audio3D.explosion(x, y, z, size, { nuclear: !!def.nuclear });
+    }
     if (def.flash) { FX3D.flash(1.4); FX3D.addShake(30); }
     if (def.nuclear) {
       FX3D.nukeDim(r >= 100 ? 0.8 : r >= 55 ? 0.68 : 0.55);
@@ -383,7 +393,7 @@ class Game3D {
     FX3D.ring(x, y, z, MAP3D * 1.2, 2.6, 'rgba(120,255,120,0.9)', true);
     FX3D.ring(x, y, z, MAP3D * 1.5, 3.4, 'rgba(190,255,170,0.8)', false);
     FX3D.light(x, y + r, z, '#c8ffb0', 60, MAP3D * 2, 2.4);
-    Audio3D.explosion(x, y, z, 1.2, { kind: 'neutron' });
+    if (!WeaponSFX3D.impact(def, x, y, z, 1.2)) Audio3D.explosion(x, y, z, 1.2, { kind: 'neutron' });
     this.hazards.push(new NeutronPulse3D(x, y, z, this));
 
     const mapDiag = MAP3D * Math.SQRT2;
@@ -411,7 +421,7 @@ class Game3D {
     FX3D.dirtBurst(x, y, z, def.radius, this.theme.soilTop);
     this.terrain.settleScenery();
     Replay3D.noteBlast();
-    Audio3D.dirt(x, y, z, (def.radius || 30) / 70);
+    if (!WeaponSFX3D.impact(def, x, y, z, (def.radius || 30) / 110)) Audio3D.dirt(x, y, z, (def.radius || 30) / 70);
     FX3D.addShake(4);
     for (const t of this.tanks) if (t.alive) t._updateBuried(this.terrain);
     this._event('explosion', { x, y, z, r: def.radius });
@@ -427,7 +437,7 @@ class Game3D {
     FX3D.dirtBurst(x, y, z, 34, this.theme.soilTop);
     for (let s = -1; s <= 1; s += 0.5) FX3D.dirtBurst(x + ux * halfLen * s * 0.8, y, z + uz * halfLen * s * 0.8, 20, this.theme.soilTop);
     FX3D.addShake(10);
-    Audio3D.explosion(x, y, z, 0.5, { kind: 'quake' });
+    if (!WeaponSFX3D.impact(def, x, y, z, 0.5)) Audio3D.explosion(x, y, z, 0.5, { kind: 'quake' });
     for (const t of this.tanks) {
       if (!t.alive) continue;
       const dx = t.x - x, dz = t.z - z;
@@ -441,7 +451,7 @@ class Game3D {
 
   applyNapalm(x, y, z, owner) {
     Replay3D.noteBlast();
-    Audio3D.explosion(x, y, z, 0.45, { kind: 'napalm' });
+    if (!WeaponSFX3D.impact('napalm', x, y, z, 0.4)) Audio3D.explosion(x, y, z, 0.45, { kind: 'napalm' });
     FX3D.addShake(5);
     FX3D.light(x, y + 10, z, '#ff8a20', 8, 300, 1.2);
     for (let i = 0; i < 30; i++) {
@@ -455,17 +465,18 @@ class Game3D {
 
   spawnVortex(x, y, z, def, owner) {
     this.hazards.push(new Vortex3D(x, y, z, def, owner));
-    Audio3D.vortex(x, y, z);
+    if (!WeaponSFX3D.special(def, x, y, z)) Audio3D.vortex(x, y, z);
     this._event('explosion', { x, y, z, r: 60 });
   }
 
   scheduleKineticRods(x, z, def, owner) {
     this.hazards.push(new RodStrike3D(x, z, def, owner));
+    WeaponSFX3D.special(def, x, this.terrain.heightAt(x, z), z);
   }
 
   scheduleMaser(x, y, z, def, owner) {
     this.hazards.push(new MaserStrike3D(x, y, z, def, owner));
-    Audio3D.maser(x, y, z);
+    if (!WeaponSFX3D.special(def, x, y, z)) Audio3D.maser(x, y, z);
   }
 
   /* ---------- scenery: blown apart, knocked over, chain reactions ---------- */
@@ -841,7 +852,11 @@ class Game3D {
         break;
       case 'sim': {
         for (const p of this.projectiles) p.update(dt);
-        this.projectiles = this.projectiles.filter(p => !p.dead && p.age < 25);
+        this.projectiles = this.projectiles.filter(p => {
+          if (!p.dead && p.age < 25) return true;
+          WeaponSFX3D.release(p);            // its whistle / rumble stops with it
+          return false;
+        });
         for (const hz of this.hazards) hz.update(dt, this);
         this.hazards = this.hazards.filter(h => !h.dead);
         for (const b of this._pendingBlasts) {
@@ -916,6 +931,7 @@ class Game3D {
     this.projectiles = [];
     this.hazards = [];
     FX3D.reset();
+    WeaponSFX3D.stopAll();
     this.turnIdx = Utils.clamp(data.turnIdx || 0, 0, this.tanks.length - 1);
     this.banner = { text: `ROUND ${this.round} / ${this.totalRounds}`, sub: this.theme.name + ' — resumed', timer: 2.2 };
     this._event('round');

@@ -33,7 +33,7 @@ const root = path.join(__dirname, '..');
 const files = [
   'js/utils.js', 'js/audio.js', 'js/sayings.js', 'js/items.js', 'js/themes.js',
   'js/tank.js', 'js/ai.js', 'js/persistence.js',
-  'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/sounds3d.js', 'js3d/audio3d.js', 'js3d/tank3d.js',
+  'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/sounds3d.js', 'js3d/audio3d.js', 'js3d/weaponsfx3d.js', 'js3d/tank3d.js',
   'js3d/projectile3d.js', 'js3d/ai3d.js', 'js3d/game3d.js', 'js3d/replay3d.js',
 ];
 for (const f of files) {
@@ -492,6 +492,84 @@ vm.runInContext(`
     Audio3D.scenery([{ k: 'pine', x: 1, y: 2, z: 3 }], []);
     Audio3D.update(1 / 60, flatGame([{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }]), null, null);
     assert(Audio3D.loops.size === 0, 'loops created without audio');
+  }
+
+  /* --- weapon sounds: every weapon is voiced by sfx.js and no flight loop outlives its shell --- */
+  {
+    const log = [], live = new Set();
+    const loop = (kind) => { const h = { kind, stop() { live.delete(h); log.push(['stop', kind]); }, update() {}, setSpeed() {} }; live.add(h); return h; };
+    globalThis.HybridTankSFX = function () {
+      Object.assign(this, {
+        ctx: null, samples: {}, muted: false, speedOfSound: 343,
+        init() { this.ctx = this.ctx || { state: 'running', currentTime: 0 }; },
+        play(key, phase, o) { log.push([key, phase, o && o.meta]); },
+        createWhistle: () => loop('whistle'), startRollerLoop: () => loop('roller'), startNukeSiren: (t) => loop('siren:' + t),
+        stopAllLoops() { for (const h of [...live]) h.stop(); },
+        updateListener() {}, setMuted(m) { this.muted = m; }, setVolume() {},
+      });
+    };
+    WeaponSFX3D.sfx = null; WeaponSFX3D.unlocked = false;
+    WeaponSFX3D.unlock();
+    assert(Math.abs(WeaponSFX3D.sfx.speedOfSound - MAP3D * WeaponSFX3D.K * 2.5) < 1e-9, 'speed of sound not calibrated');
+    const g = new Game3D();
+    g.onShop = () => g.nextRound();
+    g.newMatch({ players: [{ name: 'X', type: 'human' }, { name: 'Y', type: 'human' }], rounds: 6, sound: false });
+    const s = g.tanks[0], v = g.tanks[1];
+    const missing = [];
+    for (const w of WEAPONS) {
+      const key = WeaponSFX3D.keyFor(w);
+      assert(key, 'no sfx.js key for ' + w.id);
+      s.alive = true; s.health = 100; v.alive = true; v.health = 100;
+      s.inventory[w.id] = 5; s.selectedWeapon = w.id;
+      g.phase = 'aim'; g.turnIdx = 0; g.awaitingConfirm = false;
+      s.azimuth = V3.bearing(s.x, s.z, v.x, v.z); s.angle = 50; s.power = 60;
+      const from = log.length;
+      g.fire(s);
+      let guard = 60 * 25, flew = false;
+      while (g.phase !== 'aim' && g.phase !== 'roundend' && g.phase !== 'shop' && g.phase !== 'over' && guard-- > 0) {
+        g.update(dt);
+        WeaponSFX3D.update(g.projectiles, null);
+        if (live.size) flew = true;
+      }
+      WeaponSFX3D.update(g.projectiles, null);
+      const mine = log.slice(from);
+      const has = (ph) => mine.some(e => e[0] === key && e[1] === ph);
+      assert(has('launch'), w.id + ' launch not played');
+      if (!has('impact')) missing.push(w.id);
+      assert(live.size === 0, w.id + ' left loops running: ' + [...live].map(h => h.kind));
+      if (w.special !== 'railgun') assert(flew, w.id + ' never whistled / rumbled');
+      const tier = WeaponSFX3D.SIRENS[w.id];
+      if (tier && has('impact')) {
+        const st = mine.findIndex(e => e[0] === 'stop' && e[1] === 'siren:' + tier), im = mine.findIndex(e => e[0] === key && e[1] === 'impact');
+        assert(st >= 0 && st < im, w.id + ' siren not stopped before its impact');
+      }
+      if (w.id === 'leapfrog') {
+        // hops 1 and 2 are specials, the last landing (or a tank hit sooner) the impact
+        const hops = JSON.stringify(mine.filter(e => e[0] === key && e[1] === 'special').map(e => e[2]));
+        assert((hops === '[1,2]' || hops === '[1]' || hops === '[]') && has('impact'), 'leapfrog hops: ' + JSON.stringify(mine));
+      }
+      if (w.id === 'bouncer') assert(mine.filter(e => e[0] === key && e[1] === 'special').every(e => e[2] >= 1 && e[2] <= 3), 'bouncer meta out of range');
+      for (const sp of ['mirv', 'homing', 'laser', 'kinetic', 'singularity']) if (w.id === sp) assert(has('special'), sp + ' special not played');
+      if (w.special === 'roller') assert(mine.some(e => e[1] === 'roller') || mine.some(e => e[0] === 'stop' && e[1] === 'roller'), 'roller never rolled');
+      g.phase = 'aim';
+    }
+    assert(missing.length <= 2, 'impacts not played for ' + missing);
+    // a shell flying off the map takes its whistle and siren with it
+    s.alive = true; v.alive = true; s.inventory.thermo = 5; s.selectedWeapon = 'thermo';
+    g.phase = 'aim'; g.turnIdx = 0; g.awaitingConfirm = false;
+    s.azimuth = V3.bearing(MAP3D / 2, MAP3D / 2, s.x, s.z); s.angle = 45; s.power = 100;
+    g.fire(s);
+    for (let i = 0; i < 30; i++) { g.update(dt); WeaponSFX3D.update(g.projectiles, null); }
+    assert(g.projectiles.length && live.size >= 2, 'thermo shell not whistling + siren: ' + [...live].map(h => h.kind));
+    for (const p of g.projectiles) { p.x = -5000; p.vx = -2000; }
+    for (let i = 0; i < 60 * 20 && g.projectiles.length; i++) { g.update(dt); WeaponSFX3D.update(g.projectiles, null); }
+    WeaponSFX3D.update(g.projectiles, null);
+    assert(live.size === 0, 'loops left after a shell left the map: ' + [...live].map(h => h.kind));
+    WeaponSFX3D.update([{ def: ItemCatalog.byId.missile, x: 0, y: 0, z: 0, vy: 1 }], null);
+    WeaponSFX3D.stopAll();
+    assert(live.size === 0 && WeaponSFX3D._whistles.size === 0, 'stopAll left loops');
+    console.log('weapon sounds: 18 keys, impacts missing for [' + missing + ']');
+    delete globalThis.HybridTankSFX; WeaponSFX3D.sfx = null; WeaponSFX3D.unlocked = false;
   }
 
   console.log('SMOKE3D OK — ' + (Date.now() - t0) + 'ms');

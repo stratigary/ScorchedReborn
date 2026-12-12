@@ -449,6 +449,18 @@ class SpatialAudio3D {
     return s;
   }
 
+  /**
+   * A weapon blast voiced elsewhere (sfx.js): no sound of its own, just what
+   * a blast does to the rest of the mix: ambience and music duck, birds go
+   * quiet, ears ring when it's close. Timed with sfx.js's speed of sound.
+   */
+  impactFeel(x, y, z, size = 0.5) {
+    if (!this._live()) return;
+    const d = this._dist(x, y, z);
+    const dl = Math.min(0.35, d / (MAP3D * 2.5));
+    this._impactFeel({ d, ref: 70 + size * 260, t0: this.ctx.currentTime + 0.01 + dl }, size);
+  }
+
   /** Big blasts close by duck the mix, quieten the birds and can stun the ears. */
   _impactFeel(v, size) {
     const loud = size * Math.min(1, v.ref / Math.max(1, v.d));
@@ -1188,7 +1200,8 @@ class SpatialAudio3D {
     this._seen.clear();
     const battle = game.phase !== 'idle' && game.phase !== 'over';
     if (battle && !this._paused) {
-      this._shellLoops(replay ? replay.shells : game.projectiles);
+      // weapon flight loops (whistles, rumble, sirens) belong to sfx.js when it's loaded
+      if (typeof WeaponSFX3D === 'undefined' || !WeaponSFX3D.available) this._shellLoops(replay ? replay.shells : game.projectiles);
       this._hazardLoops(replay ? replay.hazards : game.hazards);
       this._tankLoops(dt, game);
       this._fireLoops(game);

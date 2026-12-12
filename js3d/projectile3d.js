@@ -49,7 +49,10 @@ class Shell3D {
       }
       this.vy -= GRAV * sdt;
 
-      if (this.def.special === 'homing' && this.age > 0.55) this._steer(sdt);
+      if (this.def.special === 'homing' && this.age > 0.55) {
+        if (!this._locked) { this._locked = true; WeaponSFX3D.special(this.def, this.x, this.y, this.z); }
+        this._steer(sdt);
+      }
 
       for (const hz of g.hazards) {
         if (hz.kind !== 'vortex') continue;
@@ -157,7 +160,7 @@ class Shell3D {
   _mirvSplit() {
     const g = this.game;
     this.split = true;
-    Audio3D.pop(this.x, this.y, this.z);
+    if (!WeaponSFX3D.special(this.def, this.x, this.y, this.z)) Audio3D.pop(this.x, this.y, this.z);
     FX3D.ring(this.x, this.y, this.z, 30, 0.3, '#ffe9a0', false);
     const n = this.def.splitCount || 3;
     const subDef = Object.assign({}, this.def, { special: null });
@@ -184,7 +187,9 @@ class Shell3D {
     if (sp === 'bouncer' && !hitTank && this.bounces < 3) { this._bounce(); return; }
     if (sp === 'roller' && !hitTank) { this._startRolling(); return; }
     if (sp === 'leapfrog') {
-      g.applyExplosion(this.x, this.y, this.z, this.def, this.owner, { direct: hitTank });
+      // hops 1 and 2 are the weapon's 'special' sound, the last landing its impact
+      const final = this.hops <= 1 || hitTank;
+      g.applyExplosion(this.x, this.y, this.z, this.def, this.owner, { direct: hitTank, sfx: final ? 'impact' : 'special', sfxMeta: 4 - this.hops });
       this.hops--;
       if (this.hops > 0 && !hitTank) {
         const hl = Math.hypot(this.vx, this.vz) || 1;
@@ -206,13 +211,13 @@ class Shell3D {
       case 'maser':
         g.scheduleMaser(this.x, this.y, this.z, this.def, this.owner);
         FX3D.ring(this.x, this.y + 1, this.z, 26, 0.35, '#9fdcff', true);
-        Audio3D.pop(this.x, this.y, this.z);
+        if (!WeaponSFX3D.available) Audio3D.pop(this.x, this.y, this.z);
         break;
       case 'singularity': g.spawnVortex(this.x, this.y + 22, this.z, this.def, this.owner); break;
       case 'neutron': g.applyNeutron(this.x, this.y, this.z, this.def, this.owner); break;
       case 'kinetic':
         g.scheduleKineticRods(this.x, this.z, this.def, this.owner);
-        g.applyExplosion(this.x, this.y, this.z, { dmg: 12, radius: 14 }, this.owner, {});
+        g.applyExplosion(this.x, this.y, this.z, { dmg: 12, radius: 14 }, this.owner, { silent: WeaponSFX3D.available });
         break;
       default:
         g.applyExplosion(this.x, this.y, this.z, this.def, this.owner, { direct: hitTank, isSub: this.isSub });
@@ -235,7 +240,7 @@ class Shell3D {
   _bounce() {
     const g = this.game;
     this.bounces++;
-    Audio3D.bounce(this.x, this.y, this.z);
+    if (!WeaponSFX3D.special(this.def, this.x, this.y, this.z, this.bounces)) Audio3D.bounce(this.x, this.y, this.z);
     let guard = 40;
     while (guard-- && g.terrain.isSolid(this.x, this.y, this.z)) {
       this.x -= this.vx * 0.002; this.y -= this.vy * 0.002; this.z -= this.vz * 0.002;
@@ -439,7 +444,7 @@ class MaserStrike3D {
     this.t += dt;
     if (!this.fired && this.t >= this.CONVERGE) {
       this.fired = true;
-      Audio3D.laser(this.x, this.y, this.z);
+      if (!WeaponSFX3D.available) Audio3D.laser(this.x, this.y, this.z);
       game.applyExplosion(this.x, this.y, this.z, this.def, this.owner, {});
       game.terrain.crater(this.x, this.y - 14, this.z, 11);
       FX3D.ring(this.x, this.y + 1, this.z, 80, 0.45, '#9fdcff', true);
@@ -481,7 +486,7 @@ class RodStrike3D {
       p.isSub = true;
       p.escapedOwner = true;
       game.projectiles.push(p);
-      Audio3D.launch(px, 1500, pz, 0.6, 'rod');
+      if (!WeaponSFX3D.available) Audio3D.launch(px, 1500, pz, 0.6, 'rod');
       this.spawned++;
       this.timer = 0.18;
     }

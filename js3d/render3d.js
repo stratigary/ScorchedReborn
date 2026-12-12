@@ -1729,6 +1729,7 @@ class Renderer3D {
     this._updateCamera(realDt);
     this.camera.updateMatrixWorld();
     Audio3D.update(realDt, g, this.replay, this.camera);
+    WeaponSFX3D.update(this.replay ? this.replay.shells : g.projectiles, this.camera);
 
     // animate world
     this.skyMat.uniforms.time.value = this.time;

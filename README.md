@@ -88,11 +88,20 @@ battle wind, and birds, hawks, creaking ice or data blips fill the quiet
 down. **3D audio** (menu or pause screen) picks *Headphones*, which uses HRTF
 so sounds come from above, behind and around you, or *Speakers*, plain stereo.
 
-Every sound is synthesized, but you can drop your own recordings into
-[`sounds/`](sounds/README.md): files named `explosion-small…`,
-`explosion-medium…`, `explosion-large…`, `explosion…`, `nuke…`, `cannon…`,
-`tank-destroyed…` or `splash…` replace the matching synthesized sound and are
-still placed in 3D. This needs the game served over http (see Play).
+Weapons are voiced by `sfx.js`, a hybrid sample + procedural engine: each of
+the 18 weapons has its own launch, special moment (bouncer bounces, leapfrog
+hops, the MIRV split, homing lock-on, orbital strikes and rods being called
+in, the singularity opening) and impact. Shells whistle as they rise and fall,
+the roller rumbles with its speed, and an air-raid siren sounds while a nuke is
+in the air, cut off right before it lands. Blasts arrive after their flash: up
+to about a third of a second from across the map. Its optional `.mp3` samples
+go in [`audio/`](audio/README.md).
+
+Every sound is synthesized, but you can also drop your own recordings into
+[`sounds/`](sounds/README.md) for the rest of the mix: `tank-destroyed…` and
+`splash…` (plus the explosion and cannon slots, which only apply to blasts
+that aren't a weapon's, such as barrels, or to weapons when `sfx.js` is
+missing). Both folders need the game served over http (see Play).
 
 | Key | Action |
 | --- | --- |
@@ -176,8 +185,10 @@ js3d/
                   the far landscape beyond it, and destructible scenery
   fx3d.js         renderer-agnostic particles, rings, fireballs, mushroom clouds
   sounds3d.js     finds and loads optional recordings dropped into sounds/
+  weaponsfx3d.js  bridge to sfx.js: weapon ids -> sound keys, world scale, flight loops
   audio3d.js      spatial audio: HRTF panning, distance delay & absorption, themed
-                  reverb, layered blasts, engines, whistles, ambience
+                  reverb, engines, fires, ambience, ducking; blasts and whistles
+                  when sfx.js is missing
   tank3d.js       Tank subclass: heading, bearing, driving, 3D muzzle
   projectile3d.js 3D shells and hazards for every weapon
   ai3d.js         bearing/elevation/power search with crosswind correction
@@ -191,6 +202,9 @@ js3d/
 vendor/three.bundle.min.js  prebuilt three.js r187 (MIT, see LICENSE-three.txt)
 tools/three-entry.js        entry for rebuilding it: npm run vendor:three
 tests/smoke3d.js  headless 3D smoke test (node tests/smoke3d.js)
+sfx.js            weapon sound engine (HybridTankSFX): launch/special/impact per weapon,
+                  whistles, roller rumble, nuke sirens; loaded by 3d.html
+audio/            optional .mp3 samples for sfx.js (see its README)
 sounds/           optional recorded sound effects for the 3D mode (see its README)
 ```
 
