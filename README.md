@@ -109,7 +109,7 @@ rain sizzling, the data rain's ticking, and the Windstorm's roaring gale.
 When every human tank is out, a bar offers **Fast forward** (G: 3× or 6×, no
 kill cam or nuke countdown) and **Skip to round end** (N: the rest of the
 round plays out silently in a few seconds; if the computers still haven't
-finished each other after five minutes of game time, the healthiest tank
+finished each other after three minutes of game time, the healthiest tank
 wins on points).
 
 Every sound is synthesized, but you can also drop your own recordings into

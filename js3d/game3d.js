@@ -7,7 +7,7 @@
 
 const FIRE_BEAT3D = 0.42;
 // nuclear launch countdown (real seconds): the siren winds up while the world slows and holds its breath
-const SKIP_LIMIT3D = 60 * 60 * 5;   // ticks: a skipped round that hasn't ended by now is decided on points
+const SKIP_LIMIT3D = 60 * 60 * 3;   // ticks: a skipped round that hasn't ended by now is decided on points
 const NUKE_WINDUP3D = { babynuke: 2.2, tacnuke: 2.6, neutron: 3.0, thermo: 3.4 };
 
 class Game3D {
@@ -816,7 +816,7 @@ class Game3D {
       this._skipTicks++;
       const over = this.phase !== 'aim' && this.phase !== 'delay' && this.phase !== 'sim';
       if (over) { this._endSkip(); break; }
-      // computers that keep missing each other: after 5 game minutes the round is decided on points
+      // computers that keep missing each other: after 3 game minutes the round is decided on points
       if (this._skipTicks > SKIP_LIMIT3D && this.phase !== 'delay') { this._decideOnPoints(); continue; }
       if ((typeof performance !== 'undefined' ? performance : Date).now() - t0 > budgetMs) break;
     }
@@ -840,7 +840,7 @@ class Game3D {
     this.killcam = null;
     this.timeScale = 1;
     this.checkRoundEnd();
-    if (this.banner) this.banner.sub = 'decided on points: the computers were still missing after five minutes';
+    if (this.banner) this.banner.sub = 'decided on points: the computers were still missing after three minutes';
   }
 
   _endSkip() {
