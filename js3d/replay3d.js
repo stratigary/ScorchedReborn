@@ -20,6 +20,7 @@ const Replay3D = {
   FX_CALLS: ['spawn', 'ring', 'light', 'beam', 'explosion', 'mushroom', 'dirtBurst', 'sparkTrail',
     'smokePuff', 'splash', 'addBubble', 'addShake', 'flash', 'nukeDim', 'sceneryDebris', 'waterSplash'],
   AUDIO_CALLS: ['explosion', 'launch', 'bounce', 'laser', 'maserCharge', 'click', '_tone', '_noise', 'shieldOn'],
+  SPATIAL_CALLS: ['explosion', 'launch', 'bounce', 'pop', 'laser', 'maser', 'vortex', 'dirt', 'splash', 'scenery', 'tankDeath', 'shieldUp'],
 
   /** Wrap the effect & sound entry points once so sim-side calls get logged. */
   install() {
@@ -37,6 +38,7 @@ const Replay3D = {
     };
     for (const n of this.FX_CALLS) wrap(FX3D, 0, n);
     if (typeof AudioEngine !== 'undefined') for (const n of this.AUDIO_CALLS) wrap(AudioEngine, 1, n);
+    if (typeof Audio3D !== 'undefined') for (const n of this.SPATIAL_CALLS) wrap(Audio3D, 2, n);
   },
 
   _cloneArg(a) {
@@ -177,7 +179,7 @@ class ReplayPlayer3D {
     Replay3D.recording = false;
     while (this.nextCall < r.calls.length && r.calls[this.nextCall][0] <= tick) {
       const [, src, name, args] = r.calls[this.nextCall++];
-      const target = src === 0 ? FX3D : AudioEngine;
+      const target = src === 0 ? FX3D : src === 1 ? AudioEngine : Audio3D;
       try { target[name].apply(target, args.map(a => Replay3D._cloneArg(a))); } catch (e) { /* audio may be locked */ }
     }
     if (!this.swapped && r.firstBlast >= 0 && tick >= r.firstBlast) this._swapToAfter();

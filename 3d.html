@@ -63,6 +63,12 @@
             <option value="low">Low</option>
           </select>
         </label>
+        <label class="opt">3D audio
+          <select id="opt-audio">
+            <option value="hrtf" selected>Headphones (HRTF)</option>
+            <option value="stereo">Speakers (stereo)</option>
+          </select>
+        </label>
         <label class="opt"><input type="checkbox" id="opt-nolevels"> Unlock everything (no level system)</label>
         <label class="opt"><input type="checkbox" id="opt-sound" checked> Sound &amp; music</label>
       </div>
@@ -126,6 +132,12 @@
           <option value="low">Low</option>
         </select>
       </label>
+      <label class="opt">3D audio
+        <select id="pause-audio">
+          <option value="hrtf">Headphones (HRTF)</option>
+          <option value="stereo">Speakers (stereo)</option>
+        </select>
+      </label>
       <label class="opt slider-opt">MUSIC
         <input type="range" id="pause-music" min="0" max="100" step="1">
         <span id="pause-music-val" class="slider-val">50</span>
@@ -186,6 +198,7 @@
 <script src="js3d/core3d.js"></script>
 <script src="js3d/terrain3d.js"></script>
 <script src="js3d/fx3d.js"></script>
+<script src="js3d/audio3d.js"></script>
 <script src="js3d/tank3d.js"></script>
 <script src="js3d/projectile3d.js"></script>
 <script src="js3d/ai3d.js"></script>

@@ -1727,6 +1727,8 @@ class Renderer3D {
     this._syncParticles();
     this._syncAimGuides();
     this._updateCamera(realDt);
+    this.camera.updateMatrixWorld();
+    Audio3D.update(realDt, g, this.replay, this.camera);
 
     // animate world
     this.skyMat.uniforms.time.value = this.time;

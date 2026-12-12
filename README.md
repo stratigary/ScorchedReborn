@@ -72,6 +72,21 @@ compass, a tactical minimap and, with the Target Computer, a predicted
 trajectory. **Graphics quality** (menu or pause screen) trades resolution,
 shadows, ambient occlusion, bloom and scenery density for speed.
 
+Sound is fully 3D and heard from the camera. Every battlefield sound has a
+place in the world: explosions arrive after their flash when they are far
+away, lose their crack and keep their rumble with distance, and echo off the
+landscape through a reverb built for each theme (slap-back off the canyon
+walls, a long ring in the alpine valley, a metallic hall on the grid). Big
+blasts are layered (crack, fireball, boom, sub thump, rolling thunder,
+falling debris); a close one ducks the mix, muffles your hearing and leaves a
+ringing in your ears. Shells whistle past with Doppler, tanks idle, rev,
+clatter their tracks and whine their turrets, shields hum, wrecks and trees
+burn, surf, lava or sludge laps at the nearest shore, the wind follows the
+battle wind, and birds, hawks, creaking ice or data blips fill the quiet
+(birds go silent for a while after a blast). Slow motion pitches everything
+down. **3D audio** (menu or pause screen) picks *Headphones*, which uses HRTF
+so sounds come from above, behind and around you, or *Speakers*, plain stereo.
+
 | Key | Action |
 | --- | --- |
 | ← / → | Turn the turret (bearing) |
@@ -153,6 +168,8 @@ js3d/
   terrain3d.js    arena heightfield (craters, mounds, fissures, landslides, saves),
                   the far landscape beyond it, and destructible scenery
   fx3d.js         renderer-agnostic particles, rings, fireballs, mushroom clouds
+  audio3d.js      spatial audio: HRTF panning, distance delay & absorption, themed
+                  reverb, layered blasts, engines, whistles, ambience
   tank3d.js       Tank subclass: heading, bearing, driving, 3D muzzle
   projectile3d.js 3D shells and hazards for every weapon
   ai3d.js         bearing/elevation/power search with crosswind correction

@@ -5,6 +5,7 @@
   // 3D matches save separately from classic 2D ones (XP profiles are shared)
   SaveSystem.SAVE_KEY = 'scorched_reborn_3d_save_v1';
   AudioEngine.loadVolumes && AudioEngine.loadVolumes();
+  AudioEngine.spatial = true;   // shield hum etc. come from Audio3D, positioned in the world
 
   const glCanvas = document.getElementById('gl');
   const hudCanvas = document.getElementById('hud');
@@ -28,6 +29,20 @@
   try { quality = localStorage.getItem(QUALITY_KEY) || 'high'; } catch (e) { /* ignore */ }
   document.getElementById('opt-quality').value = quality;
   renderer.setQuality(quality);
+
+  const AUDIO_KEY = 'scorched_reborn_3d_audio';
+  let audioMode = 'hrtf';
+  try { audioMode = localStorage.getItem(AUDIO_KEY) || 'hrtf'; } catch (e) { /* ignore */ }
+  function setAudioMode(m) {
+    audioMode = m === 'stereo' ? 'stereo' : 'hrtf';
+    Audio3D.setMode(audioMode);
+    document.getElementById('opt-audio').value = audioMode;
+    document.getElementById('pause-audio').value = audioMode;
+    try { localStorage.setItem(AUDIO_KEY, audioMode); } catch (e) { /* ignore */ }
+  }
+  setAudioMode(audioMode);
+  document.getElementById('opt-audio').addEventListener('change', e => setAudioMode(e.target.value));
+  document.getElementById('pause-audio').addEventListener('change', e => setAudioMode(e.target.value));
 
   // menu backdrop: a live battlefield slowly orbiting behind the menu
   game.theme = THEMES[Utils.randInt(0, THEMES.length - 1)];
@@ -175,6 +190,7 @@
 
   function backToMenu() {
     inMenu = true;
+    Audio3D.reset();
     game.phase = 'idle';
     AudioEngine.stopMusic();
     AudioEngine.humReset();
@@ -206,6 +222,7 @@
     if (inMenu || game.phase === 'over') return;
     paused = on;
     elPause.classList.toggle('hidden', !on);
+    Audio3D.setPaused(on);
     if (on) {
       document.getElementById('pause-sound').checked = game.settings.sound;
       document.getElementById('pause-quality').value = quality;

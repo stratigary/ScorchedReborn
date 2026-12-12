@@ -97,7 +97,7 @@ class Shell3D {
         const gh = g.terrain.worldHeightAt(this.x, this.z);
         if (gh <= SEA3D && this.y <= SEA3D) {
           FX3D.waterSplash(this.x, this.z, g.theme3d.surround, this.def.radius || 20);
-          AudioEngine.bounce(g.panX(this.x, this.z));
+          Audio3D.splash(this.x, SEA3D, this.z, (this.def.radius || 20) / 80, g.theme3d.surround);
           if (!this.isSub && this.owner) this.owner.lastImpact = { x: this.x, y: SEA3D, z: this.z };
           this.dead = true;
           return;
@@ -157,7 +157,7 @@ class Shell3D {
   _mirvSplit() {
     const g = this.game;
     this.split = true;
-    AudioEngine.click();
+    Audio3D.pop(this.x, this.y, this.z);
     FX3D.ring(this.x, this.y, this.z, 30, 0.3, '#ffe9a0', false);
     const n = this.def.splitCount || 3;
     const subDef = Object.assign({}, this.def, { special: null });
@@ -206,7 +206,7 @@ class Shell3D {
       case 'maser':
         g.scheduleMaser(this.x, this.y, this.z, this.def, this.owner);
         FX3D.ring(this.x, this.y + 1, this.z, 26, 0.35, '#9fdcff', true);
-        AudioEngine.click();
+        Audio3D.pop(this.x, this.y, this.z);
         break;
       case 'singularity': g.spawnVortex(this.x, this.y + 22, this.z, this.def, this.owner); break;
       case 'neutron': g.applyNeutron(this.x, this.y, this.z, this.def, this.owner); break;
@@ -235,7 +235,7 @@ class Shell3D {
   _bounce() {
     const g = this.game;
     this.bounces++;
-    AudioEngine.bounce(g.panX(this.x, this.z));
+    Audio3D.bounce(this.x, this.y, this.z);
     let guard = 40;
     while (guard-- && g.terrain.isSolid(this.x, this.y, this.z)) {
       this.x -= this.vx * 0.002; this.y -= this.vy * 0.002; this.z -= this.vz * 0.002;
@@ -439,9 +439,7 @@ class MaserStrike3D {
     this.t += dt;
     if (!this.fired && this.t >= this.CONVERGE) {
       this.fired = true;
-      const pan = game.panX(this.x, this.z);
-      AudioEngine.laser(pan);
-      AudioEngine.explosion(pan, 0.5);
+      Audio3D.laser(this.x, this.y, this.z);
       game.applyExplosion(this.x, this.y, this.z, this.def, this.owner, {});
       game.terrain.crater(this.x, this.y - 14, this.z, 11);
       FX3D.ring(this.x, this.y + 1, this.z, 80, 0.45, '#9fdcff', true);
@@ -483,7 +481,7 @@ class RodStrike3D {
       p.isSub = true;
       p.escapedOwner = true;
       game.projectiles.push(p);
-      AudioEngine.launch(game.panX(px, pz));
+      Audio3D.launch(px, 1500, pz, 0.6, 'rod');
       this.spawned++;
       this.timer = 0.18;
     }
@@ -501,9 +499,6 @@ class NeutronPulse3D {
     this.dead = false;
     this._motes = 0;
     this._burst = 0;
-    const pan = game.panX(x, z);
-    AudioEngine._tone({ type: 'sine', f0: 70, f1: 20, dur: 3.6, gain: 0.34, pan: AudioEngine._panValue(pan) });
-    AudioEngine._noise({ dur: 3.4, type: 'bandpass', freq: 2600, q: 3, gain: 0.18, f1: 700, pan: AudioEngine._panValue(pan) });
   }
 
   update(dt, game) {

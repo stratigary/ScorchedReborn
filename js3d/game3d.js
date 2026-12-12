@@ -147,8 +147,8 @@ class Game3D {
       if (t.ammo('superfuel') > 0) { t.consumeAmmo('superfuel'); t.fuel += 100; }
       t.maxFuel = t.fuel;
       t.shield = null;
-      if (t.isBoss) { t.shield = { hp: 300, max: 300 }; AudioEngine.humStart(); }
-      else if (t.predeployShield) { t.shield = { hp: 100, max: 100 }; t.predeployShield = false; AudioEngine.humStart(); }
+      if (t.isBoss) t.shield = { hp: 300, max: 300 };
+      else if (t.predeployShield) { t.shield = { hp: 100, max: 100 }; t.predeployShield = false; }
     });
 
     this.turnIdx = Utils.randInt(0, n - 1);
@@ -208,8 +208,7 @@ class Game3D {
     const t = this.activeTank;
     if (t.isBoss && t.alive) {
       if (!t.shield) t.shield = { hp: 50, max: 300 };
-      else { t.shield.max = 300; t.shield.hp = Math.min(300, t.shield.hp + 50); }
-      AudioEngine.shieldOn();
+      else { t.shield.max = 300; t.shield.hp = Math.min(300, t.shield.hp + 50); Audio3D.shieldUp(t.x, t.cy, t.z); }
     }
     this._event('turn', { tank: t });
     if (t.isBot) this.ai.get(t).beginTurn(this);
@@ -303,7 +302,10 @@ class Game3D {
     this.phase = 'sim';
     this.settleTimer = 0;
     this.terrainWait = 0;
-    AudioEngine.launch(this.panX(tank.x, tank.z));
+    {
+      const m0 = tank.muzzle(0);
+      Audio3D.launch(m0.x, m0.y, m0.z, Utils.clamp((def.radius || 24) / 80, 0.3, 1) * (tank.isBoss ? 1.3 : 1), def.special === 'railgun' ? 'rail' : 'cannon');
+    }
 
     let speed = tank.power * SPEED_PER_POWER3D;
     if (def.special === 'railgun') speed = Math.max(speed * 2.6, 1600);
@@ -343,7 +345,7 @@ class Game3D {
     this._blastScenery(x, y, z, r);
     Replay3D.noteBlast();
     FX3D.addShake(def.shake || r * 0.12);
-    AudioEngine.explosion(this.panX(x, z), Utils.clamp(r / 110, 0.15, 1));
+    Audio3D.explosion(x, y, z, Utils.clamp(r / 110, 0.15, 1.2), { nuclear: !!def.nuclear });
     if (def.flash) { FX3D.flash(1.4); FX3D.addShake(30); }
     if (def.nuclear) {
       FX3D.nukeDim(r >= 100 ? 0.8 : r >= 55 ? 0.68 : 0.55);
@@ -381,7 +383,7 @@ class Game3D {
     FX3D.ring(x, y, z, MAP3D * 1.2, 2.6, 'rgba(120,255,120,0.9)', true);
     FX3D.ring(x, y, z, MAP3D * 1.5, 3.4, 'rgba(190,255,170,0.8)', false);
     FX3D.light(x, y + r, z, '#c8ffb0', 60, MAP3D * 2, 2.4);
-    AudioEngine.explosion(this.panX(x, z), 1);
+    Audio3D.explosion(x, y, z, 1.2, { kind: 'neutron' });
     this.hazards.push(new NeutronPulse3D(x, y, z, this));
 
     const mapDiag = MAP3D * Math.SQRT2;
@@ -409,7 +411,7 @@ class Game3D {
     FX3D.dirtBurst(x, y, z, def.radius, this.theme.soilTop);
     this.terrain.settleScenery();
     Replay3D.noteBlast();
-    AudioEngine.explosion(this.panX(x, z), 0.25);
+    Audio3D.dirt(x, y, z, (def.radius || 30) / 70);
     FX3D.addShake(4);
     for (const t of this.tanks) if (t.alive) t._updateBuried(this.terrain);
     this._event('explosion', { x, y, z, r: def.radius });
@@ -425,7 +427,7 @@ class Game3D {
     FX3D.dirtBurst(x, y, z, 34, this.theme.soilTop);
     for (let s = -1; s <= 1; s += 0.5) FX3D.dirtBurst(x + ux * halfLen * s * 0.8, y, z + uz * halfLen * s * 0.8, 20, this.theme.soilTop);
     FX3D.addShake(10);
-    AudioEngine.explosion(this.panX(x, z), 0.5);
+    Audio3D.explosion(x, y, z, 0.5, { kind: 'quake' });
     for (const t of this.tanks) {
       if (!t.alive) continue;
       const dx = t.x - x, dz = t.z - z;
@@ -439,7 +441,7 @@ class Game3D {
 
   applyNapalm(x, y, z, owner) {
     Replay3D.noteBlast();
-    AudioEngine.explosion(this.panX(x, z), 0.45);
+    Audio3D.explosion(x, y, z, 0.45, { kind: 'napalm' });
     FX3D.addShake(5);
     FX3D.light(x, y + 10, z, '#ff8a20', 8, 300, 1.2);
     for (let i = 0; i < 30; i++) {
@@ -453,7 +455,7 @@ class Game3D {
 
   spawnVortex(x, y, z, def, owner) {
     this.hazards.push(new Vortex3D(x, y, z, def, owner));
-    AudioEngine._tone({ type: 'sine', f0: 320, f1: 36, dur: 2.6, gain: 0.25, pan: AudioEngine._panValue(this.panX(x, z)) });
+    Audio3D.vortex(x, y, z);
     this._event('explosion', { x, y, z, r: 60 });
   }
 
@@ -463,13 +465,14 @@ class Game3D {
 
   scheduleMaser(x, y, z, def, owner) {
     this.hazards.push(new MaserStrike3D(x, y, z, def, owner));
-    AudioEngine.maserCharge(this.panX(x, z));
+    Audio3D.maser(x, y, z);
   }
 
   /* ---------- scenery: blown apart, knocked over, chain reactions ---------- */
 
   _blastScenery(x, y, z, r) {
     const res = this.terrain.blastScenery(x, y, z, r);
+    if (res.destroyed.length || res.knocked.length) Audio3D.scenery(res.destroyed, res.knocked);
     for (const o of res.destroyed) {
       FX3D.sceneryDebris(o, this.theme);
       if (o.k === 'barrel') this._pendingBlasts.push({ t: Utils.rand(0.12, 0.35), x: o.x, y: o.y + 5, z: o.z });
@@ -620,10 +623,10 @@ class Game3D {
     for (const t of this.tanks) {
       if (!t.alive || t.health > 0) continue;
       t.alive = false;
-      if (t.shield) { t.shield = null; AudioEngine.humStop(); }
+      t.shield = null;
       FX3D.explosion(t.x, t.cy, t.z, 42, this.theme.soilTop);
       FX3D.addShake(10);
-      AudioEngine.explosion(this.panX(t.x, t.z), 0.7);
+      Audio3D.tankDeath(t.x, t.cy, t.z);
       this.terrain.crater(t.x, t.y, t.z, 20);
       t.falling = true;
       FX3D.addBubble(t.x, t.y + 56, t.z, pickDeathSaying(), 3.8, { color: '#ff9090', follow: t });
@@ -809,7 +812,7 @@ class Game3D {
       if (evt && evt.kind === 'fall' && evt.dmg > 0) {
         if (t.alive) this.damageTank(t, evt.dmg, null);
         FX3D.dirtBurst(t.x, t.y, t.z, 16, this.theme.soilTop);
-        AudioEngine.explosion(this.panX(t.x, t.z), 0.2);
+        Audio3D.dirt(t.x, t.y, t.z, 0.25);
       }
     }
     this._checkDeaths(null);
@@ -904,8 +907,6 @@ class Game3D {
     this.projectiles = [];
     this.hazards = [];
     FX3D.reset();
-    AudioEngine.humReset();
-    for (const t of this.tanks) if (t.shield && t.alive) AudioEngine.humStart();
     this.turnIdx = Utils.clamp(data.turnIdx || 0, 0, this.tanks.length - 1);
     this.banner = { text: `ROUND ${this.round} / ${this.totalRounds}`, sub: this.theme.name + ' — resumed', timer: 2.2 };
     this._event('round');

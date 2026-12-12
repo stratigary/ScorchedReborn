@@ -33,7 +33,7 @@ const root = path.join(__dirname, '..');
 const files = [
   'js/utils.js', 'js/audio.js', 'js/sayings.js', 'js/items.js', 'js/themes.js',
   'js/tank.js', 'js/ai.js', 'js/persistence.js',
-  'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/tank3d.js',
+  'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/audio3d.js', 'js3d/tank3d.js',
   'js3d/projectile3d.js', 'js3d/ai3d.js', 'js3d/game3d.js', 'js3d/replay3d.js',
 ];
 for (const f of files) {
@@ -413,6 +413,8 @@ vm.runInContext(`
     assert(settle(g), 'replay volley never settled');
     assert(Replay3D.last && Replay3D.last.frames.length > 20, 'volley not recorded');
     assert(Replay3D.last.calls.length > 5, 'no effects recorded');
+    const spatial = Replay3D.last.calls.filter(c => c[1] === 2).map(c => c[2]);
+    assert(spatial.includes('launch') && spatial.includes('explosion'), 'positional sounds not recorded: ' + spatial.join(','));
     g.turnIdx = 0; g.phase = 'aim';
     assert(Replay3D.canPlay(g), 'replay not playable');
     const hBefore = Float32Array.from(g.terrain.h);
@@ -433,6 +435,15 @@ vm.runInContext(`
     for (let i = 0; i < hBefore.length; i++) diff = Math.max(diff, Math.abs(hBefore[i] - g.terrain.h[i]));
     assert(diff < 1e-4, 'replay changed the terrain: ' + diff);
     g.tanks.forEach((t, i) => assert(t.x === pos[i][0] && t.y === pos[i][1] && t.health === pos[i][3] && t.alive === pos[i][4], 'replay changed a tank'));
+  }
+
+  /* --- spatial audio is a silent no-op without Web Audio --- */
+  {
+    assert(!Audio3D.ensure(), 'Audio3D attached without an audio context');
+    Audio3D.explosion(100, 50, 100, 1, { kind: 'neutron' });
+    Audio3D.scenery([{ k: 'pine', x: 1, y: 2, z: 3 }], []);
+    Audio3D.update(1 / 60, flatGame([{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }]), null, null);
+    assert(Audio3D.loops.size === 0, 'loops created without audio');
   }
 
   console.log('SMOKE3D OK — ' + (Date.now() - t0) + 'ms');
