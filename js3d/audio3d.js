@@ -34,6 +34,8 @@ const REVERB3D = {
   toxic:   { len: 2.4, decay: 2.8, damp: 0.72, echoes: [[0.5, 0.15]], wet: 0.75 },
 };
 
+const WEATHER_VOL_KEY3D = 'scorched_reborn_3d_weather_vol';
+
 class SpatialAudio3D {
   /** auto: attach to AudioEngine's context on first use (the game's instance). */
   constructor(auto = false) {
@@ -42,6 +44,12 @@ class SpatialAudio3D {
     this.mode = 'hrtf';                 // 'hrtf' (headphones) | 'stereo' (speakers)
     this.L = { x: MAP3D / 2, y: 300, z: MAP3D / 2 };
     this.rate = 1;                      // < 1 in slow motion: everything plays lower and longer
+    this.quiet = false;                 // a round being skipped: one-shots and battle loops stay silent
+    this.weatherVol = 1;                // wind, sand, snow, rain...: their own volume slider (0..1)
+    try {
+      const v = parseFloat(localStorage.getItem(WEATHER_VOL_KEY3D));
+      if (isFinite(v)) this.weatherVol = Utils.clamp(v, 0, 1);
+    } catch (e) { /* no storage */ }
     this.loops = new Map();             // key -> continuous voice
     this._seen = new Set();
     this._tankState = new Map();
@@ -269,7 +277,7 @@ class SpatialAudio3D {
 
   /** A positioned voice: layers connect to v.input; it starts after the sound's travel time. */
   _voice(x, y, z, { ref = 120, life = 2, delay = true, wet = 1, rolloff = 1 } = {}) {
-    if (!this._live()) return null;
+    if (!this._live() || this.quiet) return null;
     const c = this.ctx, d = this._dist(x, y, z);
     if (d > 18000) return null;
     const r = this.rate;
@@ -455,7 +463,7 @@ class SpatialAudio3D {
    * quiet, ears ring when it's close. Timed with sfx.js's speed of sound.
    */
   impactFeel(x, y, z, size = 0.5) {
-    if (!this._live()) return;
+    if (!this._live() || this.quiet) return;
     const d = this._dist(x, y, z);
     const dl = Math.min(0.35, d / (MAP3D * 2.5));
     this._impactFeel({ d, ref: 70 + size * 260, t0: this.ctx.currentTime + 0.01 + dl }, size);
@@ -983,7 +991,19 @@ class SpatialAudio3D {
 
   /* ================= ambience ================= */
 
-  _buildAmbience(id, surround) {
+  /** The weather slider: wind and whatever is falling from the sky, on their own. */
+  setWeatherVolume(v) {
+    this.weatherVol = Utils.clamp(v, 0, 1);
+    try { localStorage.setItem(WEATHER_VOL_KEY3D, String(this.weatherVol)); } catch (e) { /* no storage */ }
+    if (this._amb && this._amb.wx) this._set(this._amb.wx.gain, this.weatherVol, 0.05);
+  }
+
+  /** What's falling: the theme's weather, or the Windstorm's chaos. */
+  _weatherOf(game) {
+    return game.settings && game.settings.weather === 'wtf' ? 'wtf' : (game.theme && game.theme.weather) || null;
+  }
+
+  _buildAmbience(id, surround, weather = null) {
     const c = this.ctx;
     if (this._amb) {
       const old = this._amb;
@@ -991,12 +1011,17 @@ class SpatialAudio3D {
       setTimeout(() => { for (const nd of old.nodes) { try { nd.stop(); } catch (e) { /* stopped */ } } try { old.g.disconnect(); } catch (e) { /* gone */ } }, 2000);
     }
     this._themeId = id;
+    this._ambWeather = weather;
     this._setReverb(id);
     const g = c.createGain();
     g.gain.value = 0;
     g.gain.setTargetAtTime(1, c.currentTime, 1.2);
     g.connect(this.amb);
-    const amb = { g, nodes: [], wind: [], surround, id };
+    const amb = { g, nodes: [], wind: [], surround, id, weather };
+    // weather (wind + precipitation) has its own volume
+    const wx = this._gain(this.weatherVol);
+    wx.connect(g);
+    amb.wx = wx;
     const src = (buf) => { const s = c.createBufferSource(); s.buffer = this.buf[buf]; s.loop = true; s.start(c.currentTime, Math.random()); amb.nodes.push(s); return s; };
     const osc = (type, f) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.start(); amb.nodes.push(o); return o; };
     // two wind bands spread left / right, plus a whistling howl in the mountains
@@ -1005,14 +1030,45 @@ class SpatialAudio3D {
       const wg = this._gain(0);
       const sp = c.createStereoPanner ? c.createStereoPanner() : this._gain(1);
       if (sp.pan) sp.pan.value = i ? 0.7 : -0.7;
-      this._chain(src('white'), bp, wg, sp, g);
+      this._chain(src('white'), bp, wg, sp, wx);
       amb.wind.push({ bp, g: wg, base: 400 + i * 300 });
     }
     if (id === 'alpine' || id === 'canyon') {
       const bp = this._filt('bandpass', 650, 14);
       const wg = this._gain(0);
-      this._chain(src('white'), bp, wg, g);
+      this._chain(src('white'), bp, wg, wx);
       amb.howl = { bp, g: wg };
+    }
+    // what's falling from the sky; bed.g's level follows the wind each frame
+    if (weather) {
+      const bed = { g: this._gain(0), kind: weather };
+      bed.g.connect(wx);
+      if (weather === 'snow') {
+        // snow hushes: a faint soft hiss
+        this._chain(src('white'), this._filt('highpass', 4500), this._filt('lowpass', 9000), this._gain(0.05), bed.g);
+      } else if (weather === 'sand') {
+        // a sandstorm: grit hissing past, grains ticking off the armour
+        this._chain(src('white'), this._filt('bandpass', 2400, 0.7), this._gain(0.45), bed.g);
+        this._chain(src('crackle'), this._filt('highpass', 3200), this._gain(0.5), bed.g);
+      } else if (weather === 'ash') {
+        // ash: a dry patter of cinders and the far-off grumble of the mountain
+        this._chain(src('crackle'), this._filt('bandpass', 1500, 0.8), this._gain(0.45), bed.g);
+        this._chain(src('brown'), this._filt('lowpass', 90), this._gain(0.4), bed.g);
+      } else if (weather === 'acid') {
+        // acid rain: steady rain and the sizzle where it lands
+        this._chain(src('white'), this._filt('highpass', 700), this._filt('lowpass', 6500), this._gain(0.5), bed.g);
+        this._chain(src('crackle'), this._filt('bandpass', 4200, 1.5), this._gain(0.6), bed.g);
+      } else if (weather === 'matrix') {
+        // data rain: glassy ticks of falling code
+        this._chain(src('crackle'), this._filt('bandpass', 5200, 8), this._gain(1.4), bed.g);
+        const lfo = osc('square', 6.5);
+        this._chain(lfo, this._gain(0.25), bed.g.gain);
+      } else if (weather === 'wtf') {
+        // the Windstorm: a roaring, surging gale under everything
+        this._chain(src('brown'), this._filt('lowpass', 380, 0.8), this._gain(0.9), bed.g);
+        this._chain(src('white'), this._filt('bandpass', 900, 0.5), this._gain(0.25), bed.g);
+      }
+      amb.bed = bed;
     }
     // a low bed per theme
     if (id === 'volcano') this._chain(src('brown'), this._filt('lowpass', 70, 1.2), this._gain(0.16), g);
@@ -1057,7 +1113,8 @@ class SpatialAudio3D {
     const th = game.theme;
     if (!th) return;
     const surround = theme3dExtra(th).surround;
-    if (th.id !== this._themeId) this._buildAmbience(th.id, surround);
+    const weather = this._weatherOf(game);
+    if (th.id !== this._themeId || weather !== this._ambWeather) this._buildAmbience(th.id, surround, weather);
     const amb = this._amb, L = this.L, t = (this._t += dt);
     // wind follows the battle wind, gusts, and blows harder up high
     const ws = Utils.clamp((game.windSpeed || 0) / Math.max(1, th.windMax || 10), 0, 1);
@@ -1068,6 +1125,14 @@ class SpatialAudio3D {
       this._set(b.bp.frequency, b.base * (0.7 + w * 0.9 + 0.2 * Math.sin(t * 0.29 + i * 2)), 0.4);
       this._set(b.g.gain, w * (i ? 0.5 : 0.6), 0.4);
     });
+    if (amb.bed) {
+      // precipitation: steady for snow, rain and code, driven by the wind for sand and the Windstorm
+      const k = amb.bed.kind;
+      const lvl = k === 'sand' ? 0.05 + ws * 0.16 * gust
+        : k === 'wtf' ? (0.08 + Math.min(1, ws) * 0.14) * (0.6 + 0.6 * gust)
+        : k === 'acid' ? 0.07 : k === 'ash' ? 0.06 : k === 'matrix' ? 0.035 : 0.05;
+      this._set(amb.bed.g.gain, lvl, 0.5);
+    }
     if (amb.howl) {
       this._set(amb.howl.bp.frequency, 520 + 260 * Math.sin(t * 0.21) + w * 200, 0.5);
       this._set(amb.howl.g.gain, Math.max(0, w - 0.3) * 0.5, 0.5);
@@ -1207,7 +1272,11 @@ class SpatialAudio3D {
     }
     this._seen.clear();
     const battle = game.phase !== 'idle' && game.phase !== 'over';
-    if (battle && !this._paused) {
+    if (this.quiet) {
+      // a round being skipped: no shells, engines or hits, and tank states will jump
+      this._tankState.clear();
+      this._fireLoops(game);
+    } else if (battle && !this._paused) {
       // weapon flight loops (whistles, rumble, sirens) belong to sfx.js when it's loaded
       if (typeof WeaponSFX3D === 'undefined' || !WeaponSFX3D.available) this._shellLoops(replay ? replay.shells : game.projectiles);
       this._hazardLoops(replay ? replay.hazards : game.hazards);

@@ -23,3 +23,16 @@
 
 /* custom sounds found in sounds/ */
 .snd-status { font-size: 11px; opacity: 0.7; letter-spacing: 0.02em; }
+
+/* spectating once every human is out: fast forward / skip */
+#spectate {
+  position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%);
+  display: flex; gap: 10px; align-items: center; padding: 8px 12px;
+  background: rgba(4,8,16,0.72); border: 1px solid var(--border); border-radius: 8px;
+  backdrop-filter: blur(4px); z-index: 5;
+}
+#spectate.hidden { display: none; }
+#spectate .btn { margin: 0; padding: 8px 14px; font-size: 14px; }
+#spectate .btn.on { border-color: var(--neon); color: var(--neon); box-shadow: 0 0 12px rgba(57,255,106,0.35); }
+#spectate .spec-label { color: #ff8a7a; font-size: 13px; letter-spacing: 2px; margin-right: 4px; }
+#spectate kbd { font-family: inherit; font-size: 11px; opacity: 0.6; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; margin-left: 4px; }

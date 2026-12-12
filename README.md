@@ -101,6 +101,17 @@ to about a third of a second from across the map. In the kill cam and replays
 they slow down, drop in pitch and muffle along with everything else. Its
 optional `.mp3` samples go in [`audio/`](audio/README.md).
 
+The pause menu has three volume sliders: **Music**, **Effects** and
+**Weather**. Weather covers the wind and whatever is falling in that
+location: snow's hush, a sandstorm's grit, volcanic ash pattering down, acid
+rain sizzling, the data rain's ticking, and the Windstorm's roaring gale.
+
+When every human tank is out, a bar offers **Fast forward** (G: 3× or 6×, no
+kill cam or nuke countdown) and **Skip to round end** (N: the rest of the
+round plays out silently in a few seconds; if the computers still haven't
+finished each other after five minutes of game time, the healthiest tank
+wins on points).
+
 Every sound is synthesized, but you can also drop your own recordings into
 [`sounds/`](sounds/README.md) for the rest of the mix: `tank-destroyed…` and
 `splash…` (plus the explosion and cannon slots, which only apply to blasts
@@ -120,6 +131,8 @@ missing). Both folders need the game served over http (see Play).
 | X | Activate shield |
 | C | Cycle camera: aim, orbit, overview |
 | V | Instant replay of the last shot (V, Space or Esc to skip) |
+| G | Once every human is out: fast forward the computers (1× → 3× → 6×) |
+| N | Once every human is out: skip to the end of the round |
 | Mouse drag / wheel | Orbit / zoom the camera |
 | ESC | Pause |
 

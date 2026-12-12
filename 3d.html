@@ -148,6 +148,10 @@
         <input type="range" id="pause-sfx" min="0" max="100" step="1">
         <span id="pause-sfx-val" class="slider-val">100</span>
       </label>
+      <label class="opt slider-opt" title="Wind, sandstorms, rain, snow and falling code, on their own">WEATHER
+        <input type="range" id="pause-weather" min="0" max="100" step="1">
+        <span id="pause-weather-val" class="slider-val">100</span>
+      </label>
       <button id="btn-save-quit" class="btn">SAVE &amp; QUIT TO MENU</button>
       <div class="help pause-help">
         <b>Controls</b><br>
@@ -157,9 +161,17 @@
         W/S &nbsp;drive · A/D &nbsp;steer hull<br>
         Q/E/Tab &nbsp;cycle weapons · X &nbsp;shield<br>
         C &nbsp;camera: aim / orbit / overview<br>
+        G / N &nbsp;when you're out: speed up / skip<br>
         Mouse drag &nbsp;orbit · wheel &nbsp;zoom · ESC pause
       </div>
     </div>
+  </div>
+
+  <!-- ============ SPECTATING: the humans are out ============ -->
+  <div id="spectate" class="hidden">
+    <span class="spec-label">YOU'RE OUT</span>
+    <button id="btn-ff" class="btn">&#9193; FAST FORWARD <span id="ff-speed">1&times;</span> <kbd>G</kbd></button>
+    <button id="btn-skip" class="btn">&#9197; SKIP TO ROUND END <kbd>N</kbd></button>
   </div>
 
   <!-- ============ FIRE CONFIRMATION ============ -->

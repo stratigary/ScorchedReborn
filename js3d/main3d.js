@@ -241,11 +241,15 @@
   const sliderSfx = document.getElementById('pause-sfx');
   const sliderMusicVal = document.getElementById('pause-music-val');
   const sliderSfxVal = document.getElementById('pause-sfx-val');
+  const sliderWeather = document.getElementById('pause-weather');
+  const sliderWeatherVal = document.getElementById('pause-weather-val');
   function syncVolumeSliders() {
     sliderMusic.value = Math.round(AudioEngine.musicVol * 100);
     sliderSfx.value = Math.round(AudioEngine.sfxVol * 100);
     sliderMusicVal.textContent = sliderMusic.value;
     sliderSfxVal.textContent = sliderSfx.value;
+    sliderWeather.value = Math.round(Audio3D.weatherVol * 100);
+    sliderWeatherVal.textContent = sliderWeather.value;
   }
   sliderMusic.addEventListener('input', () => { AudioEngine.setMusicVolume(sliderMusic.value / 100); sliderMusicVal.textContent = sliderMusic.value; });
   sliderSfx.addEventListener('input', () => {
@@ -254,6 +258,7 @@
     sliderSfxVal.textContent = sliderSfx.value;
   });
   sliderSfx.addEventListener('change', () => AudioEngine.click());
+  sliderWeather.addEventListener('input', () => { Audio3D.setWeatherVolume(sliderWeather.value / 100); sliderWeatherVal.textContent = sliderWeather.value; });
 
   function setPaused(on) {
     if (inMenu || game.phase === 'over') return;
@@ -280,6 +285,33 @@
     setPaused(false);
     backToMenu();
   });
+
+  /* ---------- spectating: fast forward / skip the computers ---------- */
+
+  const elSpectate = document.getElementById('spectate');
+  const btnFF = document.getElementById('btn-ff');
+  const elFFSpeed = document.getElementById('ff-speed');
+  function fastForward() {
+    if (!game.spectating || game.skipping) return;
+    const x = game.cycleFastForward();
+    hud.flashToast(x > 1 ? `FAST FORWARD ${x}\u00d7` : 'NORMAL SPEED');
+  }
+  function skipRound() {
+    if (!game.spectating || game.skipping) return;
+    if (replay) stopReplay();
+    game.skipRound();
+  }
+  btnFF.addEventListener('click', e => { fastForward(); e.currentTarget.blur(); });
+  document.getElementById('btn-skip').addEventListener('click', e => { skipRound(); e.currentTarget.blur(); });
+  let specShown = false, skipFrames = 0;
+  function syncSpectate() {
+    const show = !inMenu && !paused && !replay && game.spectating && !game.skipping;
+    if (show !== specShown) { elSpectate.classList.toggle('hidden', !show); specShown = show; }
+    if (show) {
+      elFFSpeed.textContent = game.fastForward + '\u00d7';
+      btnFF.classList.toggle('on', game.fastForward > 1);
+    }
+  }
 
   /* ---------- keyboard ---------- */
 
@@ -344,6 +376,8 @@
       }
       case 'Space': if (game.humanCanAct) { charging = true; chargeHeld = 0; } break;
       case 'KeyV': startReplay(); break;
+      case 'KeyG': fastForward(); break;
+      case 'KeyN': skipRound(); break;
     }
   });
 
@@ -461,7 +495,19 @@
       if (replay.done) stopReplay();
       return;
     }
-    acc += dt * (inMenu ? 1 : game.timeScale);
+    syncSpectate();
+    if (game.skipping && !inMenu) {
+      // the rest of the round, a slice per frame, without the sim's sounds and effects
+      // most of each frame goes to the sim; the 3D view only refreshes now and then
+      game.runSkip(40);
+      acc = 0;
+      if (!game.skipping || ++skipFrames % 8 === 0) renderer.render(dt);
+      hud.draw(dt);
+      return;
+    }
+    // once only the computers are left, they can be hurried along
+    const ff = !inMenu && game.spectating ? game.fastForward : 1;
+    acc += dt * (inMenu ? 1 : game.timeScale) * ff;
     while (acc >= STEP) {
       if (!inMenu) { applyHeldKeys(STEP); game.update(STEP); }
       acc -= STEP;

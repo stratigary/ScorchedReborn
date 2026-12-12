@@ -7,6 +7,7 @@
 
 const FIRE_BEAT3D = 0.42;
 // nuclear launch countdown (real seconds): the siren winds up while the world slows and holds its breath
+const SKIP_LIMIT3D = 60 * 60 * 5;   // ticks: a skipped round that hasn't ended by now is decided on points
 const NUKE_WINDUP3D = { babynuke: 2.2, tacnuke: 2.6, neutron: 3.0, thermo: 3.4 };
 
 class Game3D {
@@ -41,6 +42,8 @@ class Game3D {
 
     this.timeScale = 1;      // < 1 during the kill cam's slow motion and a nuke's countdown
     this.nukeWindup = null;  // {tank, def, t, dur}: a nuclear launch counting down
+    this.fastForward = 1;    // 1, 3 or 6 while only the computers are left fighting
+    this.skipping = false;   // resolving the rest of the round off-screen
     this.killcam = null;     // {victim, killer, weapon, x,y,z, stage: 'pre'|'post', t}
     this._pendingBlasts = []; // chain reactions (toxic barrels) {t, x, y, z}
     this._sceneryVer = -1;
@@ -117,6 +120,8 @@ class Game3D {
     this._pendingBlasts = [];
     this.killcam = null;
     this.nukeWindup = null;
+    this.fastForward = 1;
+    this._endSkip();
     this.timeScale = 1;
     Replay3D.clear();
     FX3D.reset();
@@ -289,7 +294,7 @@ class Game3D {
     this.phase = 'delay';
     this.delayTimer = FIRE_BEAT3D;
     this._pendingShooter = tank;
-    if (def.nuclear) this._beginNukeWindup(tank, def);
+    if (def.nuclear && this.fastForward === 1 && !this.skipping) this._beginNukeWindup(tank, def);
     FX3D.addBubble(tank.x, tank.y + 50, tank.z, pickFireSaying(def.bubble), (this.nukeWindup ? this.nukeWindup.dur * 0.3 : FIRE_BEAT3D) + 1.1, { follow: tank });   // game time: the countdown runs at ~0.3x
   }
 
@@ -597,6 +602,7 @@ class Game3D {
   }
 
   _startKillcam(victim, killer, weapon, x, y, z, stage) {
+    if (this.fastForward > 1 || this.skipping) return;   // no slow motion while hurrying the computers along
     this.killcam = { victim, killer, weapon, x, y, z, stage, t: 0, shell: null };
     this._event('killcam', { tank: victim });
   }
@@ -609,7 +615,7 @@ class Game3D {
           const k = this._predictKill(p);
           if (k) {
             this._startKillcam(k.victim, p.owner, p.def.name, k.x, k.y, k.z, 'pre');
-            this.killcam.shell = p;
+            if (this.killcam) this.killcam.shell = p;
             break;
           }
         }
@@ -767,6 +773,84 @@ class Game3D {
     if (collect) points.push({ x, y, z });
     if (impact && impact.sea) impact = collect ? impact : null;
     return { points, impact };
+  }
+
+  /* ================= spectating: fast forward / skip the computers ================= */
+
+  /** Every human is out (or none is playing) and the computers are still fighting. */
+  get spectating() {
+    if (this.phase !== 'aim' && this.phase !== 'delay' && this.phase !== 'sim') return false;
+    if (this.tanks.some(t => !t.isBot && t.alive)) return false;
+    return this.tanks.filter(t => t.alive).length > 1;
+  }
+
+  /** 1x -> 3x -> 6x -> 1x. Returns the new speed. */
+  cycleFastForward() {
+    if (!this.spectating) return this.fastForward;
+    this.fastForward = this.fastForward === 1 ? 3 : this.fastForward === 3 ? 6 : 1;
+    if (this.fastForward > 1) { this.killcam = null; if (this.nukeWindup) this.nukeWindup.t = this.nukeWindup.dur; }
+    return this.fastForward;
+  }
+
+  /** Resolve the rest of the round off-screen: runSkip() advances it a slice per frame. */
+  skipRound() {
+    if (!this.spectating || this.skipping) return false;
+    this.skipping = true;
+    this._skipTicks = 0;
+    this.killcam = null;
+    this.timeScale = 1;
+    if (this.nukeWindup) this.nukeWindup.t = this.nukeWindup.dur;
+    WeaponSFX3D.stopAll();
+    WeaponSFX3D.quiet = true;
+    Audio3D.quiet = true;
+    this.banner = { text: 'SKIPPING TO THE END OF THE ROUND', sub: '', timer: 999 };
+    return true;
+  }
+
+  /** Run fixed steps for up to budgetMs. Returns true once the round is over. */
+  runSkip(budgetMs = 30, step = 1 / 60) {
+    if (!this.skipping) return true;
+    const t0 = (typeof performance !== 'undefined' ? performance : Date).now();
+    while (this.skipping) {
+      this.update(step);
+      this._skipTicks++;
+      const over = this.phase !== 'aim' && this.phase !== 'delay' && this.phase !== 'sim';
+      if (over) { this._endSkip(); break; }
+      // computers that keep missing each other: after 5 game minutes the round is decided on points
+      if (this._skipTicks > SKIP_LIMIT3D && this.phase !== 'delay') { this._decideOnPoints(); continue; }
+      if ((typeof performance !== 'undefined' ? performance : Date).now() - t0 > budgetMs) break;
+    }
+    if (this.skipping && this.banner) {
+      const left = this.tanks.filter(t => t.alive).length;
+      this.banner.text = 'SKIPPING TO THE END OF THE ROUND';
+      this.banner.sub = left + ' tanks still standing \u00b7 ' + Math.round(this._skipTicks / 60) + ' s of battle';
+      this.banner.timer = 999;
+    }
+    return !this.skipping;
+  }
+
+  /** End a stalemate: the healthiest tank (shield counts) takes the round, the rest are knocked out. */
+  _decideOnPoints() {
+    const alive = this.tanks.filter(t => t.alive);
+    const score = t => t.health + (t.shield ? t.shield.hp : 0);
+    alive.sort((a, b) => score(b) - score(a));
+    for (const t of alive.slice(1)) { t.health = 0; t.alive = false; }
+    this.projectiles = [];
+    this.hazards = [];
+    this.killcam = null;
+    this.timeScale = 1;
+    this.checkRoundEnd();
+    if (this.banner) this.banner.sub = 'decided on points: the computers were still missing after five minutes';
+  }
+
+  _endSkip() {
+    if (!this.skipping) return;
+    this.skipping = false;
+    WeaponSFX3D.quiet = false;
+    Audio3D.quiet = false;
+    // the particles, bubbles and shake of a whole battle would land in one frame
+    FX3D.reset();
+    if (this.banner && this.banner.timer > 100) this.banner = null;
   }
 
   /* ================= input API (humans) ================= */
@@ -961,6 +1045,8 @@ class Game3D {
     Replay3D.clear();
     this.killcam = null;
     this.nukeWindup = null;
+    this.fastForward = 1;
+    this._endSkip();
     this.timeScale = 1;
     this._pendingBlasts = [];
     this.tanks = data.players.map(d => Tank3D.deserialize(d));

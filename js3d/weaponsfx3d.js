@@ -196,7 +196,8 @@ const WeaponSFX3D = {
   },
 
   _P(x, y, z) { const k = this.K; return { x: x * k, y: y * k, z: z * k }; },
-  _ready() { return this.available && this.unlocked && this.sfx && this.sfx.ctx; },
+  quiet: false,           // a round being skipped: say nothing
+  _ready() { return this.available && this.unlocked && !this.quiet && this.sfx && this.sfx.ctx; },
 
   /* ---- one-shots (Replay3D records these) ---- */
 

@@ -492,6 +492,9 @@ vm.runInContext(`
     Audio3D.scenery([{ k: 'pine', x: 1, y: 2, z: 3 }], []);
     Audio3D.update(1 / 60, flatGame([{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }]), null, null);
     assert(Audio3D.loops.size === 0, 'loops created without audio');
+    Audio3D.setWeatherVolume(0.4);
+    assert(Audio3D.weatherVol === 0.4 && localStorage.getItem('scorched_reborn_3d_weather_vol') === '0.4', 'weather volume not kept');
+    Audio3D.setWeatherVolume(1);
   }
 
   /* --- weapon sounds: every weapon is voiced by sfx.js and no flight loop outlives its shell --- */
@@ -579,6 +582,26 @@ vm.runInContext(`
     assert(live.size === 0 && WeaponSFX3D._whistles.size === 0, 'stopAll left loops');
     console.log('weapon sounds: 18 keys, impacts missing for [' + missing + ']');
     delete globalThis.HybridTankSFX; WeaponSFX3D.sfx = null; WeaponSFX3D.unlocked = false;
+  }
+
+  /* --- once the human is out: fast forward and skip the computers --- */
+  {
+    const g = new Game3D();
+    g.onShop = () => g.nextRound();
+    g.newMatch({ players: [{ name: 'Me', type: 'human' }, { name: 'B1', type: 'amateur' }, { name: 'B2', type: 'amateur' }], rounds: 2, sound: false, weather: 'calm' });
+    for (let i = 0; i < 600 && g.phase !== 'aim'; i++) g.update(dt);
+    assert(!g.spectating && !g.skipRound() && g.cycleFastForward() === 1, 'spectate controls offered while the human is alive');
+    const me = g.tanks.find(t => !t.isBot);
+    me.alive = false; me.health = 0;
+    assert(g.spectating, 'not spectating with the human out: ' + g.phase + ' ' + g.tanks.map(t => t.name + ':' + t.isBot + ':' + t.alive));
+    assert(g.cycleFastForward() === 3 && g.cycleFastForward() === 6 && g.cycleFastForward() === 1 && g.cycleFastForward() === 3, 'fast forward cycle');
+    assert(g.skipRound() && g.skipping && Audio3D.quiet && WeaponSFX3D.quiet, 'skip did not start quietly');
+    let frames = 0;
+    while (!g.runSkip(1e9) && frames++ < 5) {}
+    assert(!g.skipping && !Audio3D.quiet && !WeaponSFX3D.quiet, 'skip did not finish cleanly');
+    assert(['roundend', 'shop', 'over'].includes(g.phase), 'skip ended in phase ' + g.phase);
+    assert(g.tanks.filter(t => t.alive).length <= 1, 'skip ended with tanks still fighting');
+    console.log('spectate: skipped the rest of round 1 in ' + g._skipTicks + ' ticks, phase ' + g.phase);
   }
 
   console.log('SMOKE3D OK — ' + (Date.now() - t0) + 'ms');
