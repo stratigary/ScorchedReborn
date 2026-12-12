@@ -36,11 +36,18 @@ class HUD3D {
     const g = this.game;
     if (!g.terrain || g.phase === 'idle') return;
 
+    const cine = this.r._cine || 0;
     this._drawTags(ctx);
     this._drawBubbles(ctx);
-    this._drawPanels(ctx);
-    this._drawMinimap(ctx, dt);
-    this._drawHelp(ctx, dt);
+    if (cine < 0.5) {
+      ctx.save();
+      ctx.globalAlpha = 1 - cine * 2;
+      this._drawPanels(ctx);
+      this._drawMinimap(ctx, dt);
+      this._drawHelp(ctx, dt);
+      ctx.restore();
+    }
+    if (cine > 0.01) this._drawCinematic(ctx, cine);
 
     if (FX3D.tintAlpha > 0.01) {
       ctx.fillStyle = `rgba(50,210,80,${Math.min(0.4, FX3D.tintAlpha * 0.7)})`;
@@ -50,7 +57,7 @@ class HUD3D {
       ctx.fillStyle = `rgba(255,255,255,${Utils.clamp(FX3D.flashAlpha, 0, 1)})`;
       ctx.fillRect(0, 0, 1600, 900);
     }
-    if (g.banner) this._drawBanner(ctx);
+    if (g.banner && cine < 0.3) this._drawBanner(ctx);
     if (this.toast) {
       this.toast.t -= dt;
       ctx.save();
@@ -212,7 +219,8 @@ class HUD3D {
     ctx.font = '13px "Lucida Console", Monaco, monospace';
     ctx.textAlign = 'left';
     const px = 14, py = 12;
-    this._panel(ctx, px - 4, py - 4, 340, 136);
+    const ls = t.lastShot;
+    this._panel(ctx, px - 4, py - 4, 340, ls ? 154 : 136);
     ctx.fillStyle = t.color;
     ctx.fillRect(px, py + 2, 10, 10);
     ctx.fillStyle = '#fff';
@@ -262,6 +270,10 @@ class HUD3D {
     if (t.shield) {
       ctx.fillStyle = '#9fe8ff';
       ctx.fillText(`SHIELD ${Math.round(t.shield.hp)}`, px + 230, py + 122);
+    }
+    if (ls) {
+      ctx.fillStyle = '#ffc14a';
+      ctx.fillText(`LAST  BRG ${ls.az.toFixed(1)}°  EL ${ls.el.toFixed(1)}°  PWR ${Math.round(ls.power)}`, px, py + 141);
     }
 
     // right panel: round, wind compass, roster
@@ -454,12 +466,63 @@ class HUD3D {
     ctx.globalAlpha = a;
     ctx.font = '12px "Lucida Console", Monaco, monospace';
     ctx.textAlign = 'center';
-    const text = '←/→ turret · ↑/↓ elevation · R/F power · SHIFT fine · SPACE fire · W/S drive · A/D steer · Q/E weapon · X shield · C camera · drag/wheel view · ESC pause';
+    const text = '←/→ turret · ↑/↓ elevation · R/F power · SHIFT fine · SPACE fire · W/S drive · A/D steer · Q/E weapon · X shield · C camera · V replay · ESC pause';
     const w = ctx.measureText(text).width + 24;
     ctx.fillStyle = 'rgba(4,8,14,0.7)';
     ctx.fillRect(800 - w / 2 - 110, 900 - 34, w, 24);
     ctx.fillStyle = '#cfe3ff';
     ctx.fillText(text, 800 - 110, 900 - 17);
+    ctx.restore();
+  }
+
+  /* ---------- kill cam / replay: letterbox and titles ---------- */
+
+  _drawCinematic(ctx, cine) {
+    const g = this.game;
+    const bar = 92 * Utils.smoothstep(cine);
+    ctx.save();
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 1600, bar);
+    ctx.fillRect(0, 900 - bar, 1600, bar);
+    ctx.globalAlpha = Utils.clamp((cine - 0.4) / 0.6, 0, 1);
+    const R = this.r.replay;
+    const kc = g.killcam;
+    ctx.textAlign = 'left';
+    if (R) {
+      const blink = Math.floor(performance.now() / 500) % 2 === 0;
+      ctx.fillStyle = blink ? '#ff3030' : 'rgba(255,48,48,0.35)';
+      ctx.beginPath(); ctx.arc(60, 52, 9, 0, TAU); ctx.fill();
+      ctx.font = 'bold 26px "Lucida Console", Monaco, monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(R.kill ? 'INSTANT REPLAY · KILL SHOT' : 'INSTANT REPLAY', 82, 61);
+      ctx.font = '15px "Lucida Console", Monaco, monospace';
+      ctx.fillStyle = '#9fe8ff';
+      const sh = R.rec.shooter;
+      ctx.fillText(`${sh ? sh.name : ''}${R.rec.weapon ? ' · ' + R.rec.weapon : ''}`, 82, 84);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillText('V / ESC  skip', 1560, 900 - 38);
+      // progress line
+      const prog = Utils.clamp(R.t / (R.rec.frames.length + 90), 0, 1);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(0, 900 - bar, 1600, 3);
+      ctx.fillStyle = '#ff5050';
+      ctx.fillRect(0, 900 - bar, 1600 * prog, 3);
+    } else if (kc) {
+      const dead = !kc.victim.alive;
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 44px "Lucida Console", Monaco, monospace';
+      ctx.shadowColor = dead ? '#ff3030' : '#ffffff';
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = dead ? '#ff5a4a' : '#ffffff';
+      ctx.fillText(dead ? 'ELIMINATED' : 'INCOMING', 800, 900 - bar + 56);
+      ctx.shadowBlur = 0;
+      ctx.font = '18px "Lucida Console", Monaco, monospace';
+      ctx.fillStyle = '#e8eefc';
+      const who = kc.victim.name;
+      const by = kc.killer && kc.killer !== kc.victim ? ` by ${kc.killer.name}` : '';
+      ctx.fillText(`${who}${dead ? by : ''}${kc.weapon && dead ? ' · ' + kc.weapon : ''}`, 800, 900 - bar + 82);
+    }
     ctx.restore();
   }
 
@@ -475,16 +538,16 @@ class HUD3D {
     grad.addColorStop(0.8, 'rgba(4,6,12,0.6)');
     grad.addColorStop(1, 'rgba(4,6,12,0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 450 - 64, 1600, 116);
+    ctx.fillRect(0, 250 - 64, 1600, 116);
     ctx.font = '40px "Lucida Console", Monaco, monospace';
     ctx.fillStyle = '#ffffff';
     ctx.shadowColor = '#39ff6a';
     ctx.shadowBlur = 18;
-    ctx.fillText(b.text, 800, 440);
+    ctx.fillText(b.text, 800, 240);
     if (b.sub) {
       ctx.font = '19px "Lucida Console", Monaco, monospace';
       ctx.fillStyle = '#9fe8ff';
-      ctx.fillText(b.sub, 800, 478);
+      ctx.fillText(b.sub, 800, 278);
     }
     ctx.restore();
   }

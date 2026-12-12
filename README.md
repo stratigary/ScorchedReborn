@@ -39,11 +39,38 @@ the map-wide neutron pulse). It reuses the 2D game's items, shop, XP, sayings,
 audio and AI profiles; the bots search bearing, elevation and power and correct
 for crosswind. Saves are kept separate from the 2D game's.
 
-The renderer uses WebGL with shadows, bloom, a per-theme sky, a surrounding
-sea, lava or grid, GPU particles and weather. The HUD shows a
-camera-relative wind compass, a tactical minimap and, with the Target Computer,
-a predicted trajectory. **Graphics quality** (menu or pause screen) trades
-resolution, shadows and bloom for speed.
+The arena sits inside a much larger world: the ground carries on past the
+battlefield edge into themed landscapes (forested ranges and a coastline,
+snow peaks, mesas, a smoking volcano on the skyline, neon hills, sludge bays)
+that run out to the horizon. Tanks stay inside the arena, which is marked by
+a line of beacon pylons, but shells that fly out still land and explode on the
+land or splash into the sea beyond it.
+
+Each theme scatters destructible scenery across the arena: pines, oaks, rocks,
+ruins, cacti, burnt trees, glowing crystals, neon pylons, giant fungi and toxic
+barrels. Blasts shatter what they hit and knock nearby trees over, napalm sets
+them alight, craters drop them and dirt buries them, and toxic barrels go up in
+chain reactions. All of it is saved with the match.
+
+- **Kill cam** — when a shot is about to destroy a tank, time slows to a crawl
+  and the camera swoops in beside the victim, with letterbox bars, depth of
+  field and muffled sound, then speeds back up.
+- **Last-shot trail** — the path of your previous shot stays on the battlefield
+  as a dashed amber line, and the HUD shows the bearing, elevation and power
+  you used, so you can correct without buying the Target Computer.
+- **Instant replay** — press **V** on any turn to rewatch the last volley from
+  a cinematic side angle in slow motion, with the terrain, scenery and tanks
+  as they were before it landed.
+
+The renderer uses WebGL with shadows, ambient occlusion, bloom, anti-aliasing,
+colour grading, reflections from a sky environment map, a per-theme sky,
+shallow-water colour and surf, GPU particles and weather. Tanks are detailed
+models with tracks, road wheels, a faceted turret and a muzzle brake; firing
+kicks the barrel back with a muzzle flash and rocks the hull, and driving
+scrolls the treads and throws up dust. The HUD shows a camera-relative wind
+compass, a tactical minimap and, with the Target Computer, a predicted
+trajectory. **Graphics quality** (menu or pause screen) trades resolution,
+shadows, ambient occlusion, bloom and scenery density for speed.
 
 | Key | Action |
 | --- | --- |
@@ -57,6 +84,7 @@ resolution, shadows and bloom for speed.
 | Q / E / Tab | Cycle weapons |
 | X | Activate shield |
 | C | Cycle camera: aim, orbit, overview |
+| V | Instant replay of the last shot (V, Space or Esc to skip) |
 | Mouse drag / wheel | Orbit / zoom the camera |
 | ESC | Pause |
 
@@ -121,14 +149,18 @@ tests/smoke.js    headless smoke test (node tests/smoke.js)
 3d.html           3D shell (loads the shared js/ modules, then js3d/)
 css/style3d.css   3D overlay styling
 js3d/
-  core3d.js       world constants, vector helpers, per-theme 3D lighting
-  terrain3d.js    2D heightfield: craters, mounds, fissures, landslides, saves
+  core3d.js       world constants, vector helpers, value noise, per-theme 3D lighting
+  terrain3d.js    arena heightfield (craters, mounds, fissures, landslides, saves),
+                  the far landscape beyond it, and destructible scenery
   fx3d.js         renderer-agnostic particles, rings, fireballs, mushroom clouds
   tank3d.js       Tank subclass: heading, bearing, driving, 3D muzzle
   projectile3d.js 3D shells and hazards for every weapon
   ai3d.js         bearing/elevation/power search with crosswind correction
-  game3d.js       round/turn state machine, combat, simulation for aim guides
-  render3d.js     three.js scene: terrain, sky, sea, tanks, FX, cameras
+  game3d.js       round/turn state machine, combat, kill cam, aim simulation
+  replay3d.js     records each volley and plays it back (instant replay)
+  render3d.js     three.js scene: terrain, sky, sea, shells, FX, cameras, post
+  render3d-world.js  far landscape mesh, water depth, boundary, scenery, env map
+  render3d-tank.js   tank models, recoil, muzzle flash, treads
   hud3d.js        2D overlay: panels, wind compass, minimap, name tags
   main3d.js       bootstrap, input, menus, fixed-step loop
 vendor/three.bundle.min.js  prebuilt three.js r187 (MIT, see LICENSE-three.txt)
@@ -148,4 +180,7 @@ match reaches completion without runtime errors.
 
 The 3D test checks the heightfield, a full four-bot match, John Wick's aim in calm
 and crosswind, six-player spawns, save/restore, every weapon, burying, fall damage,
-nukes, magnetic shields, MIRVs, the neutron pulse and driving, all without a GPU.
+nukes, magnetic shields, MIRVs, the neutron pulse, driving, the landscape beyond
+the arena, scenery destruction and saving, the kill cam's slow motion, the
+last-shot trail and that an instant replay leaves the battlefield untouched, all
+without a GPU.

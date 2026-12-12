@@ -33,6 +33,9 @@
   game.theme = THEMES[Utils.randInt(0, THEMES.length - 1)];
   game.theme3d = theme3dExtra(game.theme);
   game.terrain = new Terrain3D();
+  game.terrain.setStyle(game.theme.id);
+  game.terrain.generateScenery();
+  Replay3D.install();
 
   const elMenu = document.getElementById('menu');
   const elPause = document.getElementById('pause');
@@ -227,9 +230,40 @@
   const keys = {};
   let charging = false, chargeHeld = 0;
 
+  /* ---------- instant replay ---------- */
+
+  let replay = null;
+  function startReplay() {
+    if (replay || !Replay3D.canPlay(game)) { if (!replay) hud.flashToast('NO SHOT TO REPLAY YET'); return; }
+    charging = false;
+    replay = new ReplayPlayer3D(Replay3D.last, game);
+    replay.start();
+    renderer.replay = replay;
+    renderer.cam.replayYaw = renderer.camera.position.x * 0.001;
+  }
+  function stopReplay() {
+    if (!replay) return;
+    replay.stop();
+    replay = null;
+    renderer.replay = null;
+  }
+
+  // test / debugging hooks (used by the headless browser checks)
+  window.__scorched3d.debug = {
+    leaveMenu() { inMenu = false; elMenu.classList.add('hidden'); },
+    startReplay, stopReplay,
+    get replay() { return replay; },
+  };
+
   window.addEventListener('keydown', (e) => {
     AudioEngine.init();
     AudioEngine.resume();
+    ensureSlowMoFilter();
+    if (replay && (e.code === 'Escape' || e.code === 'KeyV' || e.code === 'Space')) {
+      stopReplay();
+      e.preventDefault();
+      return;
+    }
     if (e.code === 'Escape') {
       if (!elConfirm.classList.contains('hidden')) { const stop = confirmCancel; closeConfirm(); if (stop) stop(); }
       else setPaused(!paused);
@@ -250,6 +284,7 @@
         break;
       }
       case 'Space': if (game.humanCanAct) { charging = true; chargeHeld = 0; } break;
+      case 'KeyV': startReplay(); break;
     }
   });
 
@@ -321,6 +356,31 @@
 
   /* ---------- main loop ---------- */
 
+  /* ---------- slow motion muffles the mix (low-pass on the master bus) ---------- */
+
+  let slowFilter = null;
+  function ensureSlowMoFilter() {
+    const A = AudioEngine;
+    if (slowFilter || !A.ctx || !A.master) return;
+    try {
+      slowFilter = A.ctx.createBiquadFilter();
+      slowFilter.type = 'lowpass';
+      slowFilter.frequency.value = 20000;
+      slowFilter.Q.value = 0.7;
+      A.master.disconnect();
+      A.master.connect(slowFilter);
+      slowFilter.connect(A.ctx.destination);
+    } catch (e) { slowFilter = null; }
+  }
+  function updateSlowMoAudio() {
+    if (!slowFilter) return;
+    const slow = replay ? 0.5 : game.timeScale;
+    const target = slow < 0.95 ? 700 + slow * 2400 : 20000;
+    slowFilter.frequency.setTargetAtTime(target, AudioEngine.ctx.currentTime, 0.08);
+  }
+
+  /* ---------- main loop ---------- */
+
   const STEP = 1 / 60;
   let acc = 0;
   let last = performance.now();
@@ -331,7 +391,18 @@
     last = now;
     if (dt > 0.1) dt = 0.1;
     if (paused) { renderer.render(0); return; }
-    acc += dt;
+    updateSlowMoAudio();
+    if (replay) {
+      // the match is frozen while the replay re-stages the last volley
+      replay.update(dt);
+      replay.applyTanks();
+      renderer.render(dt);
+      hud.draw(dt);
+      replay.restoreTanks();
+      if (replay.done) stopReplay();
+      return;
+    }
+    acc += dt * (inMenu ? 1 : game.timeScale);
     while (acc >= STEP) {
       if (!inMenu) { applyHeldKeys(STEP); game.update(STEP); }
       acc -= STEP;

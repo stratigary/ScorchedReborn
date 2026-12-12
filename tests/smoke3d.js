@@ -34,7 +34,7 @@ const files = [
   'js/utils.js', 'js/audio.js', 'js/sayings.js', 'js/items.js', 'js/themes.js',
   'js/tank.js', 'js/ai.js', 'js/persistence.js',
   'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/tank3d.js',
-  'js3d/projectile3d.js', 'js3d/ai3d.js', 'js3d/game3d.js',
+  'js3d/projectile3d.js', 'js3d/ai3d.js', 'js3d/game3d.js', 'js3d/replay3d.js',
 ];
 for (const f of files) {
   vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
@@ -314,6 +314,125 @@ vm.runInContext(`
     assert(d.fuel < 100, 'driving burned no fuel');
     for (let i = 0; i < 60; i++) g.turnHull(1, dt);
     assert(Math.abs(d.heading - TANK3D_TURN) < 0.05, 'turn failed');
+  }
+
+  /* --- the world beyond the arena: continuous at the rim, shells land on it --- */
+  {
+    const g = flatGame([{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }]);
+    const T = g.terrain;
+    assert(T.outer && T.outer.G > 150, 'outer landscape not built');
+    const edge = T.heightAt(0, 700), just = T.worldHeightAt(-0.5, 700);
+    assert(Math.abs(edge - just) < 3, 'arena rim not continuous: ' + edge + ' vs ' + just);
+    let hiOut = -1e9, loOut = 1e9;
+    for (let a = 0; a < TAU; a += 0.2) {
+      const h = T.worldHeightAt(MAP3D / 2 + Math.cos(a) * 4000, MAP3D / 2 + Math.sin(a) * 4000);
+      hiOut = Math.max(hiOut, h); loOut = Math.min(loOut, h);
+    }
+    assert(hiOut > 500, 'far landscape has no mountains: ' + hiOut);
+    // a shell fired off the map lands on the far land (or sea), not into a void
+    const a = g.tanks[0];
+    a.x = 60; a.z = 760; a.y = 200;
+    const ip = g.simulateShot(a, 180, 40, 70, false, ItemCatalog.byId.missile);
+    const path = g.simulatePath(a, 180, 40, 70, false, ItemCatalog.byId.missile, 1500, true);
+    assert(path.impact && path.impact.x < 0, 'off-map shot found no landing');
+    // outer-world styles all build
+    for (const st of ['hills', 'alpine', 'canyon', 'volcano', 'matrix', 'toxic']) { T.style = null; T.setStyle(st); }
+  }
+
+  /* --- scenery: generated, cleared around tanks, blown up, knocked over, saved --- */
+  {
+    const g = new Game3D();
+    g.onShop = () => g.nextRound();
+    g.newMatch({ players: [{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }], rounds: 2, sound: false, weather: 'calm' });
+    const T = g.terrain;
+    assert(T.scenery.length > 60, 'too little scenery: ' + T.scenery.length);
+    for (const t of g.tanks) for (const o of T.scenery) assert(Math.hypot(o.x - t.x, o.z - t.z) > 40, 'scenery left on a tank pad');
+    const o = T.scenery.find(q => SCENERY_TREES3D.has(q.k)) || T.scenery[0];
+    const v0 = T.sceneryVersion;
+    g.phase = 'sim';
+    g.applyExplosion(o.x + 30, o.y + 5, o.z, ItemCatalog.byId.missile, null, {});
+    assert(T.sceneryVersion > v0, 'blast did not touch scenery');
+    g.applyExplosion(o.x, o.y + 5, o.z, ItemCatalog.byId.missile, null, {});
+    assert(o.st === 2, 'direct blast did not destroy scenery (st=' + o.st + ')');
+    const saved = T.serialize();
+    const T2 = Terrain3D.deserialize(saved);
+    assert(T2.scenery.length === T.scenery.length && T2.scenery.some(q => q.st === 2), 'scenery not saved');
+    // a crater under a standing prop drops it to the new ground
+    const stand = T.scenery.find(q => q.st === 0);
+    if (stand) {
+      const y0 = stand.y;
+      T.crater(stand.x, y0, stand.z, 30);
+      T.settleScenery();
+      assert(stand.st === 2 || stand.st === 4 || stand.y < y0 - 5, 'prop floated over a crater');
+    }
+    // toxic barrels chain-react
+    const tb = new Terrain3D(77); tb.setStyle('toxic'); tb.generateScenery();
+    assert(tb.scenery.some(q => q.k === 'barrel'), 'no barrels on toxic');
+  }
+
+  /* --- kill cam: a lethal shot slows time, then it returns to normal --- */
+  {
+    const g = flatGame([{ name: 'K', type: 'human' }, { name: 'V', type: 'human' }]);
+    const k = g.tanks[0], v = g.tanks[1];
+    k.x = 500; k.z = 700; v.x = 900; v.z = 700; k.y = v.y = 200;
+    v.health = 5;
+    let best = null;
+    for (let el = 15; el <= 70; el += 0.5) for (let pw = 30; pw <= 100; pw += 0.5) {
+      const ip = g.simulateShot(k, 0, el, pw, true, ItemCatalog.byId.missile);
+      if (!ip) continue;
+      const d = V3.dist(ip.x, ip.y, ip.z, v.x, v.cy, v.z);
+      if (!best || d < best.d) best = { d, el, pw };
+    }
+    k.azimuth = 0; k.angle = best.el; k.power = best.pw;
+    g.turnIdx = 0; g.phase = 'aim';
+    k.selectedWeapon = 'missile';
+    g.fire(k);
+    let minTs = 1, sawPre = false, sawPost = false, guard = 60 * 20;
+    while (g.phase !== 'aim' && g.phase !== 'roundend' && guard-- > 0) {
+      g.update(dt);
+      minTs = Math.min(minTs, g.timeScale);
+      if (g.killcam && g.killcam.stage === 'pre') sawPre = true;
+      if (g.killcam && g.killcam.stage === 'post') sawPost = true;
+    }
+    assert(!v.alive, 'kill shot did not kill');
+    assert(sawPre && sawPost, 'kill cam stages missing pre=' + sawPre + ' post=' + sawPost);
+    assert(minTs < 0.35, 'no slow motion: ' + minTs);
+    assert(g.timeScale === 1 && !g.killcam, 'time did not return to normal');
+    assert(k.lastShot && k.lastShot.points.length > 10, 'last-shot trail not recorded');
+  }
+
+  /* --- instant replay restores the battlefield exactly --- */
+  {
+    const g = flatGame([{ name: 'R', type: 'human' }, { name: 'S', type: 'human' }]);
+    const a = g.tanks[0], b = g.tanks[1];
+    a.x = 500; a.z = 700; b.x = 1000; b.z = 700;
+    a.azimuth = 0; a.angle = 45; a.power = 60;
+    g.turnIdx = 0; g.phase = 'aim';
+    a.selectedWeapon = 'missile';
+    g.fire(a);
+    assert(settle(g), 'replay volley never settled');
+    assert(Replay3D.last && Replay3D.last.frames.length > 20, 'volley not recorded');
+    assert(Replay3D.last.calls.length > 5, 'no effects recorded');
+    g.turnIdx = 0; g.phase = 'aim';
+    assert(Replay3D.canPlay(g), 'replay not playable');
+    const hBefore = Float32Array.from(g.terrain.h);
+    const pos = g.tanks.map(t => [t.x, t.y, t.z, t.health, t.alive]);
+    const R = new ReplayPlayer3D(Replay3D.last, g);
+    R.start();
+    let sawShell = false, guard = 60 * 60;
+    while (!R.done && guard-- > 0) {
+      R.update(dt);
+      R.applyTanks();
+      if (R.shells.length) sawShell = true;
+      R.restoreTanks();
+    }
+    R.stop();
+    assert(sawShell, 'replay showed no shell');
+    assert(R.swapped, 'replay never reached the impact');
+    let diff = 0;
+    for (let i = 0; i < hBefore.length; i++) diff = Math.max(diff, Math.abs(hBefore[i] - g.terrain.h[i]));
+    assert(diff < 1e-4, 'replay changed the terrain: ' + diff);
+    g.tanks.forEach((t, i) => assert(t.x === pos[i][0] && t.y === pos[i][1] && t.health === pos[i][3] && t.alive === pos[i][4], 'replay changed a tank'));
   }
 
   console.log('SMOKE3D OK — ' + (Date.now() - t0) + 'ms');

@@ -74,3 +74,54 @@ const THEME3D = {
   toxic:   { surround: 'sludge', sea: '#6bd42a', fog: '#6a5a7a', fogDensity: 0.00028, sunColor: '#efffd8', sunI: 2.7, hemiSky: '#c8a8e8', hemiGround: '#241038', hemiI: 0.55, exposure: 1.0 },
 };
 function theme3dExtra(theme) { return THEME3D[theme.id] || THEME3D.hills; }
+
+/* ---- seeded 2D value noise for the landscape beyond the arena ---- */
+const Noise3D = {
+  // fixed permutation table; the seed offsets lookups into it
+  _p: (() => {
+    const p = new Uint16Array(512), v = new Float32Array(512);
+    const rng = Utils.mulberry32(1337);
+    const base = [];
+    for (let i = 0; i < 256; i++) base.push(i);
+    for (let i = 255; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [base[i], base[j]] = [base[j], base[i]]; }
+    for (let i = 0; i < 512; i++) { p[i] = base[i & 255]; v[i] = rng(); }
+    return { p, v };
+  })(),
+  hash(i, j, s) {
+    const P = this._p.p;
+    return this._p.v[P[(P[(i + s) & 255] + j) & 255] + ((s >> 8) & 255)];
+  },
+  /** Smooth value noise in 0..1. */
+  value(x, z, s) {
+    const P = this._p.p, V = this._p.v;
+    const fi = Math.floor(x), fj = Math.floor(z);
+    const fx = x - fi, fz = z - fj;
+    const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+    const so = (s >> 8) & 255;
+    const i0 = (fi + s) & 255, i1 = (fi + 1 + s) & 255, j0 = fj & 255, j1 = (fj + 1) & 255;
+    const a = V[P[(P[i0] + j0) & 255] + so], b = V[P[(P[i1] + j0) & 255] + so];
+    const c = V[P[(P[i0] + j1) & 255] + so], d = V[P[(P[i1] + j1) & 255] + so];
+    const top = a + (b - a) * ux;
+    return top + ((c + (d - c) * ux) - top) * uz;
+  },
+  fbm(x, z, s, oct = 5) {
+    let sum = 0, amp = 0.5, norm = 0;
+    for (let o = 0; o < oct; o++) {
+      sum += this.value(x, z, s + o * 31) * amp;
+      norm += amp; amp *= 0.5; x *= 2.03; z *= 2.03;
+    }
+    return sum / norm;
+  },
+  /** Ridged multifractal: sharp crests, good for mountain ranges. 0..1 */
+  ridged(x, z, s, oct = 5) {
+    let sum = 0, amp = 0.5, norm = 0, prev = 1;
+    for (let o = 0; o < oct; o++) {
+      let n = 1 - Math.abs(this.value(x, z, s + o * 17) * 2 - 1);
+      n *= n;
+      sum += n * amp * prev;
+      prev = n;
+      norm += amp; amp *= 0.5; x *= 2.1; z *= 2.1;
+    }
+    return sum / norm;
+  },
+};

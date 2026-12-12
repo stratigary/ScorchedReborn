@@ -36,6 +36,13 @@ class Game3D {
     this.onShop = null;
     this.onGameOver = null;
     this.onConfirm = null;
+
+    this.timeScale = 1;      // < 1 during the kill cam's slow motion
+    this.killcam = null;     // {victim, killer, weapon, x,y,z, stage: 'pre'|'post', t}
+    this._pendingBlasts = []; // chain reactions (toxic barrels) {t, x, y, z}
+    this._sceneryVer = -1;
+    this._sceneryAcc = 0;
+    this._trail = null;      // last-shot path being recorded {tank, shell, points}
   }
 
   /** Map a world point to the classic 0..1600 stereo-pan coordinate. */
@@ -100,8 +107,14 @@ class Game3D {
       this.settings.weather = 'wtf';
       this.terrain.generateStructures('windstorm');
     }
+    this.terrain.setStyle(this.theme.id);
+    this.terrain.generateScenery();
     this.projectiles = [];
     this.hazards = [];
+    this._pendingBlasts = [];
+    this.killcam = null;
+    this.timeScale = 1;
+    Replay3D.clear();
     FX3D.reset();
     AudioEngine.humReset();
 
@@ -118,7 +131,9 @@ class Game3D {
       t.x = Utils.clamp(c + Math.cos(a) * rad, 90, MAP3D - 90);
       t.z = Utils.clamp(c + Math.sin(a) * rad, 90, MAP3D - 90);
       this._flattenPad(t.x, t.z, t.isBoss ? 30 : 20);
+      this.terrain.clearSceneryNear(t.x, t.z, t.isBoss ? 70 : 56);
       t.y = this.terrain.heightAt(t.x, t.z);
+      t.lastShot = null;
       t.health = t.isBoss ? 600 : 100; t.alive = true;
       t.vy = 0; t.falling = false; t.buried = false; t.chuteActive = false;
       t.azimuth = V3.bearing(t.x, t.z, c, c);
@@ -277,6 +292,7 @@ class Game3D {
     if (!tank || !tank.alive) { this.phase = 'sim'; return; }
     const def = ItemCatalog.weapon(tank.selectedWeapon);
     tank.consumeAmmo(def.id);
+    Replay3D.begin(this, tank, def);
 
     if (tank.buried) {
       this.terrain.crater(tank.x, tank.y + 10, tank.z, 24);
@@ -313,6 +329,9 @@ class Game3D {
     }
     FX3D.addShake(3);
     this._event('shot', { shell: first, tank });
+    // remember this shot's path so the shooter sees it next turn
+    tank.lastShot = { az: tank.azimuth, el: tank.angle, power: tank.power, weapon: def.name, points: [] };
+    this._trail = { tank, shell: first, acc: 0 };
   }
 
   /* ================= combat resolution ================= */
@@ -321,6 +340,8 @@ class Game3D {
     const r = def.radius || 24;
     this.terrain.crater(x, y, z, r * 0.92);
     FX3D.explosion(x, y, z, r, this.theme.soilTop, { nuclear: !!def.nuclear });
+    this._blastScenery(x, y, z, r);
+    Replay3D.noteBlast();
     FX3D.addShake(def.shake || r * 0.12);
     AudioEngine.explosion(this.panX(x, z), Utils.clamp(r / 110, 0.15, 1));
     if (def.flash) { FX3D.flash(1.4); FX3D.addShake(30); }
@@ -347,6 +368,8 @@ class Game3D {
   applyNeutron(x, y, z, def, owner) {
     const r = def.radius || 195;
     this.terrain.crater(x, y, z, r * 0.92);
+    this._blastScenery(x, y, z, r);
+    Replay3D.noteBlast();
     FX3D.explosion(x, y, z, r, this.theme.soilTop, { nuclear: true, color: '#d8ffb0' });
     FX3D.explosion(x, y, z, r * 0.6, this.theme.soilTop, { nuclear: true, color: '#d8ffb0' });
     FX3D.mushroom(x, y, z, r);
@@ -384,6 +407,8 @@ class Game3D {
   applyDirt(x, y, z, def) {
     this.terrain.mound(x, z, def.radius);
     FX3D.dirtBurst(x, y, z, def.radius, this.theme.soilTop);
+    this.terrain.settleScenery();
+    Replay3D.noteBlast();
     AudioEngine.explosion(this.panX(x, z), 0.25);
     FX3D.addShake(4);
     for (const t of this.tanks) if (t.alive) t._updateBuried(this.terrain);
@@ -395,6 +420,8 @@ class Game3D {
     const ux = vx / hl, uz = vz / hl;
     const halfLen = 130;
     this.terrain.fissure(x, z, ux, uz, 14, halfLen);
+    this._blastScenery(x, y, z, 30);
+    Replay3D.noteBlast();
     FX3D.dirtBurst(x, y, z, 34, this.theme.soilTop);
     for (let s = -1; s <= 1; s += 0.5) FX3D.dirtBurst(x + ux * halfLen * s * 0.8, y, z + uz * halfLen * s * 0.8, 20, this.theme.soilTop);
     FX3D.addShake(10);
@@ -411,6 +438,7 @@ class Game3D {
   }
 
   applyNapalm(x, y, z, owner) {
+    Replay3D.noteBlast();
     AudioEngine.explosion(this.panX(x, z), 0.45);
     FX3D.addShake(5);
     FX3D.light(x, y + 10, z, '#ff8a20', 8, 300, 1.2);
@@ -436,6 +464,126 @@ class Game3D {
   scheduleMaser(x, y, z, def, owner) {
     this.hazards.push(new MaserStrike3D(x, y, z, def, owner));
     AudioEngine.maserCharge(this.panX(x, z));
+  }
+
+  /* ---------- scenery: blown apart, knocked over, chain reactions ---------- */
+
+  _blastScenery(x, y, z, r) {
+    const res = this.terrain.blastScenery(x, y, z, r);
+    for (const o of res.destroyed) {
+      FX3D.sceneryDebris(o, this.theme);
+      if (o.k === 'barrel') this._pendingBlasts.push({ t: Utils.rand(0.12, 0.35), x: o.x, y: o.y + 5, z: o.z });
+    }
+    if (res.knocked.length) for (const o of res.knocked) {
+      if (Math.random() < 0.4) FX3D.leafFall(o, this.theme);
+    }
+  }
+
+  /** Burning trees: flames until they're charcoal. */
+  _updateFires(dt) {
+    for (const o of this.terrain.scenery) {
+      if (o.fire <= 0) continue;
+      o.fire -= dt;
+      const H = SCENERY_DIMS3D[o.k][0] * o.s;
+      if (Math.random() < dt * 22) {
+        FX3D.spawn({
+          x: o.x + Utils.rand(-4, 4), y: o.y + Utils.rand(0.2, 0.8) * H, z: o.z + Utils.rand(-4, 4),
+          vx: Utils.rand(-6, 6), vy: Utils.rand(20, 50), vz: Utils.rand(-6, 6),
+          life: Utils.rand(0.3, 0.7), size: Utils.rand(6, 12), color: Utils.choice(['#ffb030', '#ff7a1a', '#ffe08a']), grav: -0.03, kind: 'glow',
+        });
+      }
+      if (Math.random() < dt * 5) FX3D.smokePuff(o.x, o.y + H, o.z, 'rgba(40,36,34,0.5)', Utils.rand(10, 18));
+    }
+  }
+
+  /* ---------- kill cam: predict a lethal hit and slow time around it ---------- */
+
+  /** Estimated blast damage `def` would do to tank t from an impact at (x,y,z). */
+  _estimateDamage(def, x, y, z, t, direct) {
+    const r = def.radius || 24;
+    const d = direct === t ? 0 : V3.dist(x, y, z, t.x, t.cy, t.z);
+    const reach = r + t.radius;
+    if (d > reach) return 0;
+    const falloff = 1 - Math.max(0, d - r * 0.3) / (reach - r * 0.3);
+    let dmg = (def.dmg || 0) * Utils.clamp(falloff, 0.08, 1);
+    if (t.buried) dmg *= 0.5;
+    return dmg;
+  }
+
+  _predictKill(p) {
+    const sp = p.def.special;
+    const instant = !sp || sp === 'homing' || sp === 'railgun' || sp === 'leapfrog' || sp === 'neutron' || sp === 'mirv';
+    if (!instant || p.rolling || p.dead) return null;
+    if (sp === 'mirv' && !p.split && !p.isSub && p.vy > 0) return null;
+    const ter = this.terrain;
+    let x = p.x, y = p.y, z = p.z, vx = p.vx, vy = p.vy, vz = p.vz;
+    const dt = 1 / 60;
+    let hit = null;
+    outer:
+    for (let i = 0; i < 20; i++) {
+      if (!p.windImmune) { const w = this.windAt(x, y, z); vx += w.x * WIND_ACCEL3D * dt; vz += w.z * WIND_ACCEL3D * dt; }
+      vy -= GRAV * dt;
+      const steps = Math.max(1, Math.ceil(V3.len(vx, vy, vz) * dt / 4));
+      const sdt = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        x += vx * sdt; y += vy * sdt; z += vz * sdt;
+        for (const t of this.tanks) {
+          if (!t.alive || (t === p.owner && !p.escapedOwner)) continue;
+          const r = t.shield ? t.shieldRadius() : t.radius;
+          if (V3.dist(x, y, z, t.x, t.cy, t.z) <= r) { hit = { x, y, z, tank: t }; break outer; }
+        }
+        if (y <= ter.worldHeightAt(x, z) && (ter.inBounds(x, z) || y > SEA3D)) { hit = { x, y, z, tank: null }; break outer; }
+      }
+    }
+    if (!hit) return null;
+    let victim = null, best = 0;
+    for (const t of this.tanks) {
+      if (!t.alive) continue;
+      const dmg = this._estimateDamage(p.def, hit.x, hit.y, hit.z, t, hit.tank);
+      const hp = t.health + (t.shield && sp !== 'neutron' ? t.shield.hp : 0);
+      if (dmg >= hp && dmg > best) { best = dmg; victim = t; }
+    }
+    return victim ? { victim, x: hit.x, y: hit.y, z: hit.z } : null;
+  }
+
+  _startKillcam(victim, killer, weapon, x, y, z, stage) {
+    this.killcam = { victim, killer, weapon, x, y, z, stage, t: 0, shell: null };
+    this._event('killcam', { tank: victim });
+  }
+
+  _updateKillcam(dt) {
+    const kc = this.killcam;
+    if (!kc) {
+      if (this.phase === 'sim') {
+        for (const p of this.projectiles) {
+          const k = this._predictKill(p);
+          if (k) {
+            this._startKillcam(k.victim, p.owner, p.def.name, k.x, k.y, k.z, 'pre');
+            this.killcam.shell = p;
+            break;
+          }
+        }
+      }
+    } else {
+      kc.t += dt;
+      if (kc.stage === 'pre') {
+        // prediction missed (shield flare, gust): let time run normally again
+        if (kc.victim.alive && (!kc.shell || kc.shell.dead) && kc.t > 0.25) kc.stage = 'out';
+        if (kc.t > 1.2) kc.stage = 'out';
+      }
+      if (kc.stage === 'post' && kc.t > 0.6) { kc.stage = 'out'; kc.t = 0; }
+      if (kc.stage === 'out' && kc.t > 0.3) this.killcam = null;
+    }
+    const k2 = this.killcam;
+    let target = 1;
+    if (k2) {
+      if (k2.stage === 'pre') target = 0.2;
+      else if (k2.stage === 'post') target = 0.26;
+      else target = Utils.lerp(0.3, 1, Utils.clamp(k2.t / 0.3, 0, 1));
+    }
+    // ease (in real time the ramp feels like a camera dolly)
+    this.timeScale += (target - this.timeScale) * Math.min(1, dt * (target < this.timeScale ? 40 : 10));
+    if (!k2 && Math.abs(this.timeScale - 1) < 0.02) this.timeScale = 1;
   }
 
   damageTank(victim, amount, owner, direct = false, silent = false, pierceShield = false) {
@@ -480,6 +628,15 @@ class Game3D {
       t.falling = true;
       FX3D.addBubble(t.x, t.y + 56, t.z, pickDeathSaying(), 3.8, { color: '#ff9090', follow: t });
       this._event('death', { tank: t });
+      Replay3D.noteKill(t);
+      if (this.phase === 'sim') {
+        const kc = this.killcam;
+        if (kc && kc.victim === t) { kc.stage = 'post'; kc.t = 0; }
+        else if (!kc || kc.stage === 'out') {
+          const by = (killer && killer !== t) ? killer : t.lastDamager;
+          this._startKillcam(t, by || null, '', t.x, t.cy, t.z, 'post');
+        }
+      }
       const credit = (killer && killer !== t && killer.alive !== undefined) ? killer : t.lastDamager;
       if (credit && credit !== t) {
         credit.roundKills++;
@@ -487,6 +644,23 @@ class Game3D {
         this._award(credit, 80, 3000);
       }
     }
+  }
+
+  _recordTrail(dt) {
+    const tr = this._trail;
+    if (!tr || !tr.tank.lastShot) return;
+    let s = tr.shell;
+    if (!s || s.dead) {
+      // follow the volley on: MIRV warheads, leapfrog hops
+      s = this.projectiles.find(p => !p.dead && p.owner === tr.tank) || null;
+      tr.shell = s;
+      if (!s) return;
+    }
+    tr.acc += dt;
+    if (tr.acc < 1 / 30) return;
+    tr.acc = 0;
+    const pts = tr.tank.lastShot.points;
+    if (pts.length < 600) pts.push({ x: s.x, y: s.y, z: s.z });
   }
 
   /* ================= simulation helpers (AI + trajectory preview) ================= */
@@ -524,7 +698,7 @@ class Game3D {
       const sdt = dt / sub;
       for (let s = 0; s < sub; s++) {
         x += vx * sdt; y += vy * sdt; z += vz * sdt;
-        if (Math.abs(x - half) > half + 400 || Math.abs(z - half) > half + 400 || y < SEA3D - 80) break outer;
+        if (Math.abs(x - half) > half + 9000 || Math.abs(z - half) > half + 9000 || y < SEA3D - 300) break outer;
         for (const t of this.tanks) {
           if (!t.alive || t === tank) continue;
           const dx = x - t.x, dy = y - t.cy, dz = z - t.z;
@@ -532,9 +706,10 @@ class Game3D {
         }
         if (ter.inBounds(x, z)) {
           if (y <= ter.heightAt(x, z)) { impact = { x, y, z }; break outer; }
-        } else if (y <= SEA3D) {
-          impact = { x, y: SEA3D, z, sea: true };
-          break outer;
+        } else {
+          const gh = ter.worldHeightAt(x, z);
+          if (gh > SEA3D) { if (y <= gh) { impact = { x, y, z, outside: true }; break outer; } }
+          else if (y <= SEA3D) { impact = { x, y: SEA3D, z, sea: true }; break outer; }
         }
       }
       if (collect && i % 2 === 0) points.push({ x, y, z });
@@ -601,8 +776,14 @@ class Game3D {
     this.time += dt;
     if (this.phase === 'idle' || this.phase === 'over' || this.phase === 'shop') {
       AudioEngine.setIntensity(0);
+      this.timeScale = 1;
       return;
     }
+    Replay3D.recording = true;
+    try { this._update(dt); } finally { Replay3D.recording = false; }
+  }
+
+  _update(dt) {
 
     const humans = this.tanks.filter(t => t.alive && t.type === 'human');
     const pool = humans.length ? humans : this.tanks.filter(t => t.alive);
@@ -611,6 +792,14 @@ class Game3D {
     AudioEngine.setIntensity(Math.max((100 - minHp) / 100, Math.min(1, windI * (this.settings.weather === 'wtf' ? 0.4 : 0.2))));
 
     const terrainMoving = this.terrain.relax(dt);
+    // scenery follows the ground as it settles
+    this._sceneryAcc += dt;
+    if (this.terrain.version !== this._sceneryVer && this._sceneryAcc > 0.15) {
+      this._sceneryVer = this.terrain.version;
+      this._sceneryAcc = 0;
+      this.terrain.settleScenery();
+    }
+    this._updateFires(dt);
 
     let anyFalling = false;
     for (const t of this.tanks) {
@@ -643,15 +832,30 @@ class Game3D {
         this.projectiles = this.projectiles.filter(p => !p.dead && p.age < 25);
         for (const hz of this.hazards) hz.update(dt, this);
         this.hazards = this.hazards.filter(h => !h.dead);
+        for (const b of this._pendingBlasts) {
+          b.t -= dt;
+          if (b.t <= 0) this.applyExplosion(b.x, b.y, b.z, { dmg: 22, radius: 30, shake: 6 }, null, { isSub: true });
+        }
+        this._pendingBlasts = this._pendingBlasts.filter(b => b.t > 0);
         this._checkDeaths(null);
+        this._recordTrail(dt);
+        this._updateKillcam(dt);
+        Replay3D.frame(this);
         // let a mushroom cloud bloom before the camera moves on
         const fxBusy = FX3D.mushrooms.some(m => m.age < m.life * 0.5);
-        const action = this.projectiles.length > 0 || this.hazards.length > 0 || anyFalling || fxBusy;
+        const action = this.projectiles.length > 0 || this.hazards.length > 0 || anyFalling || fxBusy ||
+          this._pendingBlasts.length > 0 || (this.killcam && this.killcam.stage !== 'out');
         if (action) { this.settleTimer = 0; this.terrainWait = 0; }
         else if (terrainMoving && (this.terrainWait += dt) < 3.5) this.settleTimer = 0;
         else {
           this.settleTimer += dt;
-          if (this.settleTimer > 0.9) this.nextTurn();
+          if (this.settleTimer > 0.9) {
+            Replay3D.end(this);
+            this._trail = null;
+            this.killcam = null;
+            this.timeScale = 1;
+            this.nextTurn();
+          }
         }
         break;
       }
@@ -660,6 +864,9 @@ class Game3D {
         if (this.delayTimer <= 0) this._afterRoundEnd();
         break;
     }
+
+    if (this.phase !== 'sim' && this.killcam) this._updateKillcam(dt);
+    else if (this.phase !== 'sim') this.timeScale = 1;
 
     if (this.banner) {
       this.banner.timer -= dt;
@@ -678,6 +885,12 @@ class Game3D {
     this.theme = themeForRound(this.round);
     this.theme3d = theme3dExtra(this.theme);
     this.terrain = Terrain3D.deserialize(data.terrain);
+    this.terrain.setStyle(this.theme.id);
+    if (!this.terrain._hasSavedScenery) this.terrain.generateScenery();
+    Replay3D.clear();
+    this.killcam = null;
+    this.timeScale = 1;
+    this._pendingBlasts = [];
     this.tanks = data.players.map(d => Tank3D.deserialize(d));
     for (const t of this.tanks) {
       t.gatesOff = !!this.settings.noLevels;

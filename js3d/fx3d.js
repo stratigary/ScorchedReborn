@@ -178,6 +178,95 @@ const FX3D = {
     this.ring(x, SEA3D + 0.5, z, 60, 0.9, '#e0f4ff', true);
   },
 
+  /** A shell lands in open water / lava / sludge: crown, column, mist, ripples. */
+  waterSplash(x, z, surround, r) {
+    const lava = surround === 'lava', sludge = surround === 'sludge';
+    const spray = lava ? ['#ffd070', '#ff8a2a', '#ffb040'] : sludge ? ['#c8ff7a', '#8ad840', '#e8ffc0'] : ['#ffffff', '#e8f6ff', '#cfeaff'];
+    const k = Utils.clamp(r / 30, 0.6, 2.2);
+    for (let i = 0; i < 70 * k; i++) {             // crown
+      const a = Math.random() * TAU, sp = Utils.rand(40, 120) * k;
+      this.spawn({
+        x: x + Math.cos(a) * 4, y: SEA3D + 1, z: z + Math.sin(a) * 4,
+        vx: Math.cos(a) * sp, vy: Utils.rand(140, 260) * Math.sqrt(k), vz: Math.sin(a) * sp,
+        life: Utils.rand(0.7, 1.3), size: Utils.rand(2.5, 5), color: Utils.choice(spray), grav: 1, kind: lava ? 'glow' : 'spark',
+      });
+    }
+    for (let i = 0; i < 26 * k; i++) {             // central column
+      this.spawn({
+        x: x + Utils.rand(-3, 3), y: SEA3D + 2, z: z + Utils.rand(-3, 3),
+        vx: Utils.rand(-12, 12), vy: Utils.rand(260, 420) * Math.sqrt(k), vz: Utils.rand(-12, 12),
+        life: Utils.rand(0.9, 1.5), size: Utils.rand(4, 8), color: Utils.choice(spray), grav: 1, kind: 'spark',
+      });
+    }
+    for (let i = 0; i < 10; i++) {                  // mist / steam
+      this.spawn({
+        x: x + Utils.rand(-10, 10) * k, y: SEA3D + Utils.rand(4, 30), z: z + Utils.rand(-10, 10) * k,
+        vx: Utils.rand(-14, 14), vy: Utils.rand(10, 40), vz: Utils.rand(-14, 14),
+        life: Utils.rand(1.4, 2.6), size: Utils.rand(22, 40) * k,
+        color: lava ? 'rgba(90,70,60,0.5)' : sludge ? 'rgba(170,220,120,0.35)' : 'rgba(235,245,255,0.45)', grav: -0.03, kind: 'smoke',
+      });
+    }
+    const rc = lava ? '#ffb060' : sludge ? '#d8ff9a' : '#f0faff';
+    this.ring(x, SEA3D + 0.6, z, 50 * k, 0.8, rc, true);
+    this.ring(x, SEA3D + 0.6, z, 90 * k, 1.5, rc, true);
+    this.ring(x, SEA3D + 0.6, z, 140 * k, 2.4, rc, true);
+    if (lava) this.light(x, SEA3D + 20, z, '#ff8a30', 6, 260, 0.8);
+  },
+
+  /** Scenery blown apart: splinters, foliage, rock chunks, sparks. */
+  sceneryDebris(o, theme) {
+    const dim = SCENERY_DIMS3D[o.k];
+    const H = dim[0] * o.s, cy = o.y + H * 0.45;
+    const tid = theme ? theme.id : 'hills';
+    const foliage = { hills: '#3f7a2a', alpine: '#2f5a3a', canyon: '#5f8a3a', volcano: '#3a2a22', matrix: '#39ff6a', toxic: '#b05ad8' }[tid] || '#3f7a2a';
+    const burst = (n, colors, kind, grav, spMax, size) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * TAU, up = Utils.rand(0.3, 1), sp = Utils.rand(40, spMax);
+        this.spawn({
+          x: o.x + Utils.rand(-3, 3), y: cy + Utils.rand(-H, H) * 0.3, z: o.z + Utils.rand(-3, 3),
+          vx: Math.cos(a) * sp * (1 - up * 0.4), vy: up * sp + 50, vz: Math.sin(a) * sp * (1 - up * 0.4),
+          life: Utils.rand(0.9, 2.2), size: Utils.rand(size[0], size[1]), color: Utils.choice(colors), grav, kind,
+        });
+      }
+    };
+    switch (o.k) {
+      case 'rock': case 'ruin':
+        burst(22, ['#7a7470', '#5a5450', '#9a948c'], 'debris', 0.95, 200, [3, 7]);
+        for (let i = 0; i < 5; i++) this.smokePuff(o.x, o.y + 6, o.z, 'rgba(150,140,130,0.5)', Utils.rand(16, 26));
+        break;
+      case 'crystal':
+        burst(26, ['#ffb060', '#ff7a2a', '#ffe0a0'], 'glow', 0.5, 220, [2, 5]);
+        burst(12, ['#2a2026', '#4a3a40'], 'debris', 0.95, 160, [3, 6]);
+        break;
+      case 'pylon':
+        burst(34, ['#7dffa0', '#39ff6a', '#ffffff'], 'spark', 0.6, 260, [2, 4]);
+        this.light(o.x, cy, o.z, '#39ff6a', 6, 200, 0.4);
+        break;
+      case 'barrel':
+        burst(30, ['#b8ff5a', '#7ae020', '#e8ffb0'], 'spark', 0.8, 200, [3, 6]);
+        break;
+      default:   // trees and plants
+        burst(16, ['#6b4a2a', '#4a3220', '#8a6440'], 'debris', 0.9, 200, [2.5, 5]);
+        burst(22, [foliage, foliage, '#2a3a1a'], 'debris', 0.35, 150, [3, 6]);
+        for (let i = 0; i < 3; i++) this.smokePuff(o.x, cy, o.z, 'rgba(90,80,70,0.45)', Utils.rand(12, 20));
+    }
+  },
+
+  /** Leaves shaken loose from a tree that got knocked over. */
+  leafFall(o, theme) {
+    const H = SCENERY_DIMS3D[o.k][0] * o.s;
+    const tid = theme ? theme.id : 'hills';
+    if (o.k === 'pylon' || o.k === 'cactus') return;
+    const col = { hills: '#5a8a32', alpine: '#3a6a44', canyon: '#8a7a42', volcano: '#4a3a30', matrix: '#39ff6a', toxic: '#c070e8' }[tid] || '#5a8a32';
+    for (let i = 0; i < 10; i++) {
+      this.spawn({
+        x: o.x + Utils.rand(-8, 8), y: o.y + H * Utils.rand(0.5, 1), z: o.z + Utils.rand(-8, 8),
+        vx: Utils.rand(-20, 20), vy: Utils.rand(0, 30), vz: Utils.rand(-20, 20),
+        life: Utils.rand(1.2, 2.4), size: Utils.rand(2, 4), color: col, grav: 0.12, kind: 'debris',
+      });
+    }
+  },
+
   /* ---------- speech bubbles ---------- */
 
   addBubble(x, y, z, text, ttl, opts = {}) {

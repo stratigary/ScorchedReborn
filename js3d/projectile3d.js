@@ -84,7 +84,7 @@ class Shell3D {
       }
 
       const half = MAP3D / 2;
-      if (Math.abs(this.x - half) > half + 400 || Math.abs(this.z - half) > half + 400 || this.y < SEA3D - 80) {
+      if (Math.abs(this.x - half) > half + 9000 || Math.abs(this.z - half) > half + 9000 || this.y < SEA3D - 300) {
         this.dead = true;
         return;
       }
@@ -93,12 +93,16 @@ class Shell3D {
       if (hitTank) { this._impact(hitTank); return; }
 
       if (!g.terrain.inBounds(this.x, this.z)) {
-        if (this.y <= SEA3D) {
-          FX3D.splash(this.x, this.z, g.theme3d.surround === 'lava' ? '#ffb040' : '#d8f0ff');
+        // beyond the arena: the far landscape or the sea around it
+        const gh = g.terrain.worldHeightAt(this.x, this.z);
+        if (gh <= SEA3D && this.y <= SEA3D) {
+          FX3D.waterSplash(this.x, this.z, g.theme3d.surround, this.def.radius || 20);
           AudioEngine.bounce(g.panX(this.x, this.z));
+          if (!this.isSub && this.owner) this.owner.lastImpact = { x: this.x, y: SEA3D, z: this.z };
           this.dead = true;
           return;
         }
+        if (gh > SEA3D && this.y <= gh) { this._impactOutside(); return; }
       } else if (this.y <= g.terrain.heightAt(this.x, this.z)) {
         this._impact(null);
         return;
@@ -216,6 +220,18 @@ class Shell3D {
     this.dead = true;
   }
 
+  /** Hit the land outside the arena: it never deforms, but it still blows up. */
+  _impactOutside() {
+    const g = this.game;
+    if (!this.isSub && this.owner) this.owner.lastImpact = { x: this.x, y: this.y, z: this.z };
+    if (this.def.special === 'neutron') g.applyNeutron(this.x, this.y, this.z, this.def, this.owner);
+    else {
+      const def = this.def.radius ? this.def : Object.assign({}, this.def, { radius: 24, dmg: this.def.dmg || 20 });
+      g.applyExplosion(this.x, this.y, this.z, def, this.owner, { isSub: this.isSub });
+    }
+    this.dead = true;
+  }
+
   _bounce() {
     const g = this.game;
     this.bounces++;
@@ -320,10 +336,11 @@ class NapalmDrop3D {
       this.vx += game.wind.x * 3 * dt;
       this.vz += game.wind.z * 3 * dt;
       this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
-      if (!ter.inBounds(this.x, this.z)) { if (this.y < SEA3D) this.dead = true; return; }
+      if (!ter.inBounds(this.x, this.z)) { if (this.y < Math.max(SEA3D, ter.worldHeightAt(this.x, this.z))) this.dead = true; return; }
       if (this.y <= ter.heightAt(this.x, this.z)) {
         this.grounded = true;
         this.y = ter.heightAt(this.x, this.z);
+        ter.burnScenery(this.x, this.z, 10);
         const hl = Math.hypot(this.vx, this.vz) || 1, s = Math.min(60, hl * 0.3);
         this.vx = this.vx / hl * s; this.vz = this.vz / hl * s;
       }
@@ -336,6 +353,7 @@ class NapalmDrop3D {
       if (!ter.inBounds(this.x, this.z)) { this.dead = true; return; }
       this.y = ter.heightAt(this.x, this.z);
       ter.melt(this.x, this.z, 7 * dt);
+      if (Math.random() < dt * 3) ter.burnScenery(this.x, this.z, 8);
     }
     for (const t of game.tanks) {
       if (!t.alive) continue;

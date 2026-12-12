@@ -6,6 +6,30 @@
  * part of the mesh, and so landslide relaxation only scans active regions.
  */
 
+/* ---- the landscape beyond the arena ---- */
+const OUTER_STEP3D = 12;          // vertex spacing along the arena edge
+const OUTER_GROWTH3D = 1.13;      // each ring outward is this much wider
+const OUTER_EXTENT3D = 14000;     // how far the world runs past the arena
+const OUTER_BLEND3D = 520;        // distance over which the arena rim blends into the far land
+
+/* ---- destructible scenery ---- */
+const SCENERY_KINDS3D = ['pine', 'oak', 'rock', 'cactus', 'deadtree', 'crystal', 'pylon', 'barrel', 'fungus', 'ruin'];
+// unscaled height and footprint radius of each kind
+const SCENERY_DIMS3D = {
+  pine: [36, 7], oak: [30, 9], rock: [9, 8], cactus: [26, 5], deadtree: [26, 6],
+  crystal: [22, 6], pylon: [46, 5], barrel: [9, 4], fungus: [24, 9], ruin: [20, 12],
+};
+const SCENERY_TREES3D = new Set(['pine', 'oak', 'cactus', 'deadtree', 'fungus', 'pylon']);
+const SCENERY_SETS3D = {
+  hills:   [['pine', 0.42], ['oak', 0.36], ['rock', 0.16], ['ruin', 0.06]],
+  alpine:  [['pine', 0.72], ['rock', 0.28]],
+  canyon:  [['cactus', 0.46], ['rock', 0.38], ['deadtree', 0.16]],
+  volcano: [['deadtree', 0.42], ['crystal', 0.26], ['rock', 0.32]],
+  matrix:  [['pylon', 0.55], ['crystal', 0.45]],
+  toxic:   [['fungus', 0.4], ['deadtree', 0.28], ['barrel', 0.32]],
+};
+const SCENERY_COUNT3D = { hills: 230, alpine: 200, canyon: 150, volcano: 140, matrix: 120, toxic: 170 };
+
 class Terrain3D {
   constructor(seed) {
     this.seed = seed === undefined ? Math.floor(Math.random() * 1e9) : seed;
@@ -17,6 +41,10 @@ class Terrain3D {
     this.dirtyRect = null;     // {i0,j0,i1,j1} pending for the renderer
     this._relaxRect = null;    // region where landslides may still be active
     this._relaxAcc = 0;
+    this.style = null;
+    this.outer = null;         // far landscape grid (see setStyle)
+    this.scenery = [];         // trees, rocks, ruins... inside the arena
+    this.sceneryVersion = 0;
     this.generate();
   }
 
@@ -139,8 +167,247 @@ class Terrain3D {
   }
 
   isSolid(x, y, z) {
-    if (!this.inBounds(x, z)) return y <= SEA3D;
+    if (!this.inBounds(x, z)) return y <= Math.max(SEA3D, this.worldHeightAt(x, z));
     return y <= this.heightAt(x, z);
+  }
+
+  /* ---------- the landscape beyond the arena (never deforms) ----------
+   * A separable grid whose columns match the arena edge (every 12 units)
+   * and grow geometrically outward to ~14 km. Heights blend from the
+   * arena's own rim into a themed far landscape, so the battlefield reads
+   * as part of a much larger world. Shells that leave the arena hit it.
+   */
+
+  setStyle(style) {
+    if (this.style === style && this.outer) return;
+    this.style = style;
+    this._buildOuter();
+  }
+
+  _buildOuter() {
+    const inner = [];
+    for (let x = 0; x <= MAP3D + 1e-6; x += OUTER_STEP3D) inner.push(x);
+    const out = [];
+    let step = OUTER_STEP3D, d = 0;
+    while (d < OUTER_EXTENT3D) { step *= OUTER_GROWTH3D; d += step; out.push(d); }
+    const all = out.map(v => -v).reverse().concat(inner, out.map(v => MAP3D + v));
+    const G = all.length;
+    const o = {
+      xs: Float64Array.from(all), G,
+      i0: out.length, i1: out.length + inner.length - 1,   // arena edge indices
+      far: new Float32Array(G * G), dist: new Float32Array(G * G),
+    };
+    for (let j = 0; j < G; j++) {
+      const z = o.xs[j];
+      const dz = Math.max(0, -z, z - MAP3D);
+      for (let i = 0; i < G; i++) {
+        const x = o.xs[i];
+        const dx = Math.max(0, -x, x - MAP3D);
+        const k = j * G + i;
+        const dd = Math.hypot(dx, dz);
+        o.dist[k] = dd;
+        o.far[k] = dd > 0 ? this.farHeight(x, z, dd) : 0;
+      }
+    }
+    this.outer = o;
+  }
+
+  /** Themed far-landscape height at a world point `d` units outside the arena. */
+  farHeight(x, z, d) {
+    const s = (this.seed % 1000003) | 0;
+    const c = MAP3D / 2;
+    const N = Noise3D;
+    const n = N.fbm(x * 0.0011, z * 0.0011, s, 5);
+    const ridge = N.ridged(x * 0.00042, z * 0.00042, s + 7, 5);
+    const ang = Math.atan2(z - c, x - c);
+    // smooth function of direction: some sides become coast, others ranges
+    const sector = N.fbm(Math.cos(ang) * 1.6 + 11, Math.sin(ang) * 1.6 + 11, s + 3, 3);
+    const ramp = Utils.smoothstep(Utils.clamp(d / 2800, 0, 1));
+    const near = Utils.smoothstep(Utils.clamp(d / 1000, 0, 1));
+    const lowSide = Utils.smoothstep(Utils.clamp((0.5 - sector) / 0.14, 0, 1));
+    let h;
+    switch (this.style) {
+      case 'alpine':
+        h = 170 + n * 240 + Math.pow(ridge, 1.25) * 2300 * ramp;
+        h = Utils.lerp(h, 30 + n * 90, lowSide * near * 0.8);   // frozen lake basins
+        break;
+      case 'canyon': {
+        let v = 110 + n * 280 + ridge * 700 * ramp;
+        const st = 120, t = v / st, f = t - Math.floor(t);
+        v = Math.floor(t) * st + Utils.smoothstep(Utils.clamp((f - 0.72) / 0.28, 0, 1)) * st;   // mesas
+        h = Utils.lerp(v, 25 + n * 40, lowSide * near * 0.9);   // dry basin
+        break;
+      }
+      case 'volcano': {
+        h = 40 + n * 230 + ridge * 650 * ramp;
+        h = Utils.lerp(h, -90 + n * 120, lowSide * near);        // lava plains
+        // one great volcano on the skyline
+        const va = (s % 628) / 100;
+        const vx = c + Math.cos(va) * 4200, vz = c + Math.sin(va) * 4200;
+        const dv = Math.hypot(x - vx, z - vz);
+        let cone = Math.pow(Math.max(0, 1 - dv / 2600), 1.35) * 2200;
+        if (dv < 300) cone -= (1 - dv / 300) * 420;
+        h = Math.max(h, cone);
+        break;
+      }
+      case 'matrix':
+        h = 70 + n * 260 + ridge * 900 * ramp;
+        break;
+      case 'toxic':
+        h = 60 + n * 260 + ridge * 520 * ramp;
+        h = Utils.lerp(h, -120 + n * 110, lowSide * near);       // sludge bay
+        break;
+      default:   // hills: forests and ranges on one side, a coastline on the other
+        h = 120 + n * 260 + Math.pow(ridge, 1.4) * 1600 * ramp;
+        h = Utils.lerp(h, -170 + n * 130, lowSide * near);
+    }
+    return h;
+  }
+
+  /** Height of outer-grid vertex (i, j) = flat index k, blending in the live arena rim. */
+  outerVertexHeight(k, i, j) {
+    const o = this.outer;
+    const d = o.dist[k];
+    const ex = Utils.clamp(o.xs[i], 0, MAP3D), ez = Utils.clamp(o.xs[j], 0, MAP3D);
+    const e = this.heightAt(ex, ez);
+    if (d <= 0) return e;
+    const w = Utils.smoothstep(Utils.clamp(d / OUTER_BLEND3D, 0, 1));
+    return e + (o.far[k] - e) * w;
+  }
+
+  _outerCell(v) {
+    const xs = this.outer.xs;
+    let lo = 0, hi = this.outer.G - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (xs[mid] <= v) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /** Ground height anywhere in the world (arena or the land around it). */
+  worldHeightAt(x, z) {
+    if (this.inBounds(x, z)) return this.heightAt(x, z);
+    const o = this.outer;
+    if (!o) return SEA3D - 60;
+    const xs = o.xs, G = o.G;
+    if (x <= xs[0] || x >= xs[G - 1] || z <= xs[0] || z >= xs[G - 1]) return SEA3D - 200;
+    const i = this._outerCell(x), j = this._outerCell(z);
+    const tx = (x - xs[i]) / (xs[i + 1] - xs[i]), tz = (z - xs[j]) / (xs[j + 1] - xs[j]);
+    const k = j * G + i;
+    const a = this.outerVertexHeight(k, i, j), b = this.outerVertexHeight(k + 1, i + 1, j);
+    const c = this.outerVertexHeight(k + G, i, j + 1), e = this.outerVertexHeight(k + G + 1, i + 1, j + 1);
+    const top = a + (b - a) * tx, bot = c + (e - c) * tx;
+    return top + (bot - top) * tz;
+  }
+
+  /* ---------- destructible scenery ---------- */
+
+  generateScenery() {
+    const style = this.style || 'hills';
+    const set = SCENERY_SETS3D[style] || SCENERY_SETS3D.hills;
+    const want = SCENERY_COUNT3D[style] || 160;
+    const rng = Utils.mulberry32(this.seed + 911);
+    const s = (this.seed % 1000003) | 0;
+    const pick = () => {
+      let r = rng();
+      for (const [k, w] of set) { if ((r -= w) <= 0) return k; }
+      return set[0][0];
+    };
+    this.scenery = [];
+    let guard = want * 14;
+    while (this.scenery.length < want && guard-- > 0) {
+      const x = 40 + rng() * (MAP3D - 80), z = 40 + rng() * (MAP3D - 80);
+      const kind = pick();
+      // trees grow in groves, rocks and props are scattered
+      if (SCENERY_TREES3D.has(kind) && Noise3D.fbm(x * 0.0045, z * 0.0045, s + 99, 3) < 0.5 && rng() < 0.85) continue;
+      const nrm = this.normalAt(x, z);
+      if (nrm.y < (kind === 'rock' ? 0.7 : 0.84)) continue;
+      const y = this.heightAt(x, z);
+      if (y < SEA3D + 20) continue;
+      let crowded = false;
+      for (const o of this.scenery) {
+        const dx = o.x - x, dz = o.z - z;
+        if (dx * dx + dz * dz < 196) { crowded = true; break; }
+      }
+      if (crowded) continue;
+      this.scenery.push({
+        k: kind, x, z, y, s: 0.75 + rng() * 0.6, r: rng() * TAU,
+        st: 0, tx: 0, tz: 0, fire: 0,
+      });
+    }
+    this.sceneryVersion++;
+  }
+
+  clearSceneryNear(x, z, r) {
+    const before = this.scenery.length;
+    this.scenery = this.scenery.filter(o => Math.hypot(o.x - x, o.z - z) > r + SCENERY_DIMS3D[o.k][1] * o.s);
+    if (this.scenery.length !== before) this.sceneryVersion++;
+  }
+
+  /**
+   * An explosion at (x,y,z) of radius r: close items are destroyed, the ring
+   * around them is knocked over away from the blast. Returns what broke.
+   */
+  blastScenery(x, y, z, r) {
+    const destroyed = [], knocked = [];
+    for (const o of this.scenery) {
+      if (o.st === 2 || o.st === 4) continue;
+      const dim = SCENERY_DIMS3D[o.k];
+      const cy = o.y + dim[0] * o.s * 0.35;
+      const dx = o.x - x, dz = o.z - z;
+      const d = Math.max(0, Math.sqrt(dx * dx + (cy - y) * (cy - y) * 0.6 + dz * dz) - dim[1] * o.s * 0.6);
+      if (d < r * 0.8) { o.st = 2; o.fire = 0; destroyed.push(o); continue; }
+      if (d < r * 1.9 && SCENERY_TREES3D.has(o.k)) {
+        const hl = Math.hypot(dx, dz) || 1;
+        const ang = (1 - (d - r * 0.8) / (r * 1.1)) * 1.25;
+        o.tx += dx / hl * ang; o.tz += dz / hl * ang;
+        const m = Math.hypot(o.tx, o.tz);
+        if (m > 1.45) { o.tx *= 1.45 / m; o.tz *= 1.45 / m; }
+        if (o.st === 0) o.st = 1;
+        knocked.push(o);
+      }
+    }
+    if (destroyed.length || knocked.length) this.sceneryVersion++;
+    return { destroyed, knocked };
+  }
+
+  /** Napalm: set flammable things alight. */
+  burnScenery(x, z, r) {
+    const burnt = [];
+    for (const o of this.scenery) {
+      if (o.st >= 2 || !SCENERY_TREES3D.has(o.k) || o.k === 'pylon') continue;
+      if (Math.hypot(o.x - x, o.z - z) < r + SCENERY_DIMS3D[o.k][1] * o.s) {
+        o.st = 3; o.fire = 4 + Math.random() * 3;
+        burnt.push(o);
+      }
+    }
+    if (burnt.length) this.sceneryVersion++;
+    return burnt;
+  }
+
+  /** Things follow the ground when it moves: fall into craters, get buried. */
+  settleScenery() {
+    let changed = false;
+    for (const o of this.scenery) {
+      if (o.st === 2 || o.st === 4) continue;
+      const g = this.heightAt(o.x, o.z);
+      const H = SCENERY_DIMS3D[o.k][0] * o.s;
+      if (g < o.y - 2) {
+        const drop = o.y - g;
+        o.y = g;
+        if (drop > 10 && SCENERY_TREES3D.has(o.k)) {
+          const a = this.gradientAt(o.x, o.z);
+          o.tx -= a.x * 0.8; o.tz -= a.z * 0.8;
+          if (o.st === 0) o.st = 1;
+        }
+        changed = true;
+      } else if (g > o.y + H * 0.8) {
+        o.st = 4; changed = true;           // buried
+      }
+    }
+    if (changed) this.sceneryVersion++;
+    return changed;
   }
 
   /* ---------- deformation ---------- */
@@ -340,6 +607,10 @@ class Terrain3D {
       h: Bin3D.toB64(new Uint8Array(hq.buffer)),
       soot: Bin3D.toB64(sq),
       floor: floorB64,
+      style: this.style,
+      scenery: this.scenery.map(o => [SCENERY_KINDS3D.indexOf(o.k), Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10,
+        Math.round(o.y * 10) / 10, Math.round(o.s * 100) / 100, Math.round(o.r * 100) / 100, o.st,
+        Math.round(o.tx * 100) / 100, Math.round(o.tz * 100) / 100]),
     };
   }
 
@@ -359,6 +630,13 @@ class Terrain3D {
       const fq = new Int16Array(fb.buffer.slice(fb.byteOffset, fb.byteOffset + n * 2));
       for (let k = 0; k < n; k++) t.floor[k] = fq[k] / 8;
     }
+    if (Array.isArray(data.scenery)) {
+      t.scenery = data.scenery.filter(a => SCENERY_KINDS3D[a[0]]).map(a => ({
+        k: SCENERY_KINDS3D[a[0]], x: a[1], z: a[2], y: a[3], s: a[4], r: a[5], st: a[6] === 3 ? 3 : a[6], tx: a[7] || 0, tz: a[8] || 0, fire: 0,
+      }));
+      t._hasSavedScenery = true;
+    }
+    if (data.style) t.setStyle(data.style);
     t._relaxRect = null;
     t._markDirty(0, 0, GRID3D, GRID3D);
     t._relaxRect = null;

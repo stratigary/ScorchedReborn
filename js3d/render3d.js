@@ -23,13 +23,14 @@ class Renderer3D {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 2, 14000);
+    this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 3, 32000);
     this.camera.position.set(MAP3D / 2, 900, MAP3D * 1.4);
 
     this._buildLights();
     this._buildSky();
     this._buildSurround();
     this._buildTerrainMeshes();
+    this._buildBoundary();
     this._buildParticles();
     this._buildWeather();
     this._buildAimGuides();
@@ -64,7 +65,11 @@ class Renderer3D {
       holdPoint: null,
       orbitOffsetYaw: 0,
       menuT: 0,
+      killYaw: 0,
+      replayYaw: 0,
     };
+    this.replay = null;          // ReplayPlayer3D while an instant replay runs
+    this._cine = 0;              // 0..1 blend of cinematic post (DOF, bars)
     this._themeId = null;
     this._terrainRef = null;
     this.time = 0;
@@ -94,16 +99,76 @@ class Renderer3D {
     this.sun.shadow.mapSize.set(hi ? 4096 : 2048, hi ? 4096 : 2048);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     this.bloomPass.enabled = q !== 'low';
+    if (this.gtaoPass) this.gtaoPass.enabled = hi;
+    if (this.smaaPass) this.smaaPass.enabled = q !== 'low';
     this.terrainMat.needsUpdate = true;
+    if (this._themeObj && this.game.terrain && this.game.terrain.outer && this._kit) this._buildOuterScenery(this._themeObj);
   }
 
   _setupComposer() {
     this.composer = new THREE.EffectComposer(this.renderer);
     this.renderPass = new THREE.RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
+    // ambient occlusion grounds tanks, props and crater walls (high quality only)
+    try {
+      this.gtaoPass = new THREE.GTAOPass(this.scene, this.camera, 1600, 900);
+      this.gtaoPass.output = THREE.GTAOPass.OUTPUT.Default;
+      this.gtaoPass.blendIntensity = 0.85;
+      this.gtaoPass.updateGtaoMaterial({ radius: 12, distanceExponent: 1.4, thickness: 6, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
+      this.gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      // AO only from solid geometry: sprites, particles and glows would print their quads
+      this.gtaoPass._overrideVisibility = function () {
+        const cache = this._visibilityCache;
+        this.scene.traverse((o) => {
+          if (!o.visible) return;
+          const m = o.material;
+          if (o.isPoints || o.isLine || o.isLine2 || o.isSprite ||
+            (m && !Array.isArray(m) && (m.transparent || m.depthWrite === false || m.blending === THREE.AdditiveBlending))) {
+            o.visible = false;
+            cache.push(o);
+          }
+        });
+      };
+      this.composer.addPass(this.gtaoPass);
+    } catch (e) { this.gtaoPass = null; }
     this.bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1600, 900), 0.55, 0.5, 0.82);
     this.composer.addPass(this.bloomPass);
+    // depth of field for the kill cam and replays
+    this.bokehPass = new THREE.BokehPass(this.scene, this.camera, { focus: 200, aperture: 0.00012, maxblur: 0.009 });
+    this.bokehPass.enabled = false;
+    this.composer.addPass(this.bokehPass);
+    this.gradePass = new THREE.ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.35 }, saturation: { value: 1.08 },
+        contrast: { value: 1.06 }, aberration: { value: 0 }, lift: { value: new THREE.Vector3(0, 0, 0) },
+      },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D tDiffuse; uniform float time, vignette, saturation, contrast, aberration; uniform vec3 lift;
+        varying vec2 vUv;
+        void main() {
+          vec2 d = vUv - 0.5;
+          vec3 col;
+          if (aberration > 0.0) {
+            col.r = texture2D(tDiffuse, vUv + d * aberration).r;
+            col.g = texture2D(tDiffuse, vUv).g;
+            col.b = texture2D(tDiffuse, vUv - d * aberration).b;
+          } else col = texture2D(tDiffuse, vUv).rgb;
+          float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = mix(vec3(l), col, saturation);
+          col = max((col - 0.18) * contrast + 0.18, 0.0) + lift;
+          col *= mix(1.0, smoothstep(1.0, 0.28, length(d * vec2(1.0, 0.85))), vignette);
+          float gr = fract(sin(dot(vUv * vec2(1600.0, 900.0) + fract(time) * 91.0, vec2(12.9898, 78.233))) * 43758.5453);
+          col *= 1.0 + (gr - 0.5) * 0.035;
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    });
+    this.composer.addPass(this.gradePass);
     this.composer.addPass(new THREE.OutputPass());
+    try {
+      this.smaaPass = new THREE.SMAAPass();
+      this.composer.addPass(this.smaaPass);
+    } catch (e) { this.smaaPass = null; }
   }
 
   _buildLights() {
@@ -240,7 +305,7 @@ class Renderer3D {
   /* ---------- the world around the battlefield block ---------- */
 
   _buildSurround() {
-    const geo = new THREE.PlaneGeometry(20000, 20000, 1, 1);
+    const geo = new THREE.PlaneGeometry(64000, 64000, 1, 1);
     geo.rotateX(-Math.PI / 2);
     this.seaMat = new THREE.ShaderMaterial({
       transparent: false, fog: true,
@@ -250,7 +315,12 @@ class Renderer3D {
         time: { value: 0 },
         kind: { value: 0 },         // 0 water 1 ice 2 sand 3 lava 4 grid 5 sludge
         sunDir: { value: new THREE.Vector3(0.4, 0.6, 0.3) },
+        sunCol: { value: new THREE.Color('#fff4dc') },
+        skyCol: { value: new THREE.Color('#cfeeff') },
+        shallow: { value: new THREE.Color('#3fc4c8') },
         center: { value: new THREE.Vector2(MAP3D / 2, MAP3D / 2) },
+        depthMap: { value: null },
+        depthRect: { value: new THREE.Vector4(-7000, -7000, MAP3D + 14000, MAP3D + 14000) },
       }]),
       vertexShader: `
         varying vec3 vW;
@@ -263,9 +333,11 @@ class Renderer3D {
           #include <fog_vertex>
         }`,
       fragmentShader: `
-        uniform vec3 color, color2, sunDir;
+        uniform vec3 color, color2, sunDir, sunCol, skyCol, shallow;
         uniform float time, kind;
         uniform vec2 center;
+        uniform sampler2D depthMap;
+        uniform vec4 depthRect;
         varying vec3 vW;
         #include <fog_pars_fragment>
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -279,12 +351,26 @@ class Renderer3D {
           vec2 p = vW.xz;
           vec3 col = color;
           float dc = length(max(abs(p - center) - vec2(${(MAP3D / 2).toFixed(1)}), 0.0));
+          vec2 duv = (p - depthRect.xy) / depthRect.zw;
+          float depth = (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) ? texture2D(depthMap, duv).r * 212.0 : 212.0;
+          // wave normal from the noise slope: sun glints + sky fresnel
+          float e = 3.0;
+          float h0 = fbm(p * 0.02 + vec2(time * 0.12, time * 0.07));
+          float hx = fbm((p + vec2(e, 0.0)) * 0.02 + vec2(time * 0.12, time * 0.07));
+          float hz = fbm((p + vec2(0.0, e)) * 0.02 + vec2(time * 0.12, time * 0.07));
+          vec3 n = normalize(vec3((h0 - hx) * 6.0, 1.0, (h0 - hz) * 6.0));
+          vec3 v = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+          float spec = pow(max(dot(reflect(-normalize(sunDir), n), v), 0.0), 180.0);
           if (kind < 0.5) {                       // ocean
             float w = fbm(p * 0.004 + vec2(time * 0.05, time * 0.03)) + 0.5 * fbm(p * 0.012 - time * 0.08);
             col = mix(color2, color, w);
-            col += vec3(0.9, 0.95, 1.0) * smoothstep(0.92, 1.0, w) * 0.25;
-            float foam = smoothstep(26.0, 0.0, dc) * (0.6 + 0.4 * sin(dc * 0.3 - time * 2.0));
-            col = mix(col, vec3(0.92, 0.97, 1.0), foam * 0.7);
+            col = mix(shallow, col, smoothstep(0.0, 70.0, depth));
+            col = mix(col, skyCol, fres * 0.55);
+            col += sunCol * spec * 2.2;
+            col += vec3(0.9, 0.95, 1.0) * smoothstep(0.92, 1.0, w) * 0.2;
+            float surf = smoothstep(10.0, 0.5, depth) * (0.55 + 0.45 * sin(depth * 1.3 - time * 2.2 + fbm(p * 0.05) * 6.0));
+            col = mix(col, vec3(0.95, 0.98, 1.0), clamp(surf, 0.0, 1.0) * 0.75);
           } else if (kind < 1.5) {                // ice field
             float n = fbm(p * 0.006);
             col = mix(color2, color, n);
@@ -297,7 +383,9 @@ class Renderer3D {
             float cracks = smoothstep(0.45, 0.55, fbm(p * 0.02 - time * 0.02));
             col = mix(vec3(0.08, 0.02, 0.01), color * 2.2, pow(n, 1.6));
             col = mix(col, vec3(0.05, 0.02, 0.02), cracks * 0.7);
-            col += color * smoothstep(40.0, 0.0, dc) * 1.5;
+            // cooling crust along the shores, molten glow out in the open
+            col = mix(vec3(0.06, 0.03, 0.03), col, smoothstep(0.0, 26.0, depth));
+            col += color * smoothstep(6.0, 0.0, depth) * (0.8 + 0.4 * sin(time * 2.0 + p.x * 0.05)) * 0.8;
           } else if (kind < 4.5) {                // neon grid
             vec2 g = abs(fract(p / 64.0) - 0.5);
             float line = smoothstep(0.47, 0.5, max(g.x, g.y));
@@ -307,6 +395,9 @@ class Renderer3D {
             col = mix(color2, color, n);
             float bub = smoothstep(0.82, 0.9, noise(p * 0.05 + time * 0.3));
             col += vec3(0.6, 1.0, 0.3) * bub * 0.4;
+            col = mix(col, skyCol * 0.7, fres * 0.35);
+            col += sunCol * spec * 0.8;
+            col = mix(col, vec3(0.75, 0.9, 0.5), smoothstep(8.0, 0.0, depth) * 0.5);
           }
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
@@ -351,7 +442,10 @@ class Renderer3D {
     geo.boundingBox = new THREE.Box3(new THREE.Vector3(0, -100, 0), new THREE.Vector3(MAP3D, MAX_HEIGHT3D, MAP3D));
 
     this.terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 });
-    this.terrainUniforms = { uTime: { value: 0 }, uDetail: { value: 1 }, uGlow: { value: new THREE.Color(0, 0, 0) }, uGrid: { value: 0 } };
+    this.terrainUniforms = {
+      uTime: { value: 0 }, uDetail: { value: 1 }, uGlow: { value: new THREE.Color(0, 0, 0) }, uGrid: { value: 0 },
+      uFence: { value: new THREE.Color('#ffb040') }, uFoam: { value: 1 },
+    };
     this.terrainMat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.terrainUniforms);
       sh.vertexShader = sh.vertexShader
@@ -360,8 +454,8 @@ class Renderer3D {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           varying vec3 vWorldP;
-          uniform float uTime, uDetail, uGrid;
-          uniform vec3 uGlow;
+          uniform float uTime, uDetail, uGrid, uFoam;
+          uniform vec3 uGlow, uFence;
           float th(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float tn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
             return mix(mix(th(i), th(i + vec2(1,0)), u.x), mix(th(i + vec2(0,1)), th(i + vec2(1,1)), u.x), u.y); }`)
@@ -371,7 +465,11 @@ class Renderer3D {
           diffuseColor.rgb *= mix(1.0, 0.8 + grain * 0.4, uDetail);
           // large-scale patchiness: dry/lush variation instead of flat paint
           diffuseColor.rgb *= 0.78 + macro * 0.42;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.02, 0.72), smoothstep(0.45, 0.8, macro) * 0.6);`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.02, 0.72), smoothstep(0.45, 0.8, macro) * 0.6);
+          diffuseColor.rgb *= mix(1.0, 0.62, smoothstep(9.0, 1.0, vWorldP.y) * uFoam);
+          // distant land: soften the per-vertex colour into broad strokes
+          float far = smoothstep(2500.0, 7000.0, length(vWorldP.xz - vec2(${(MAP3D / 2).toFixed(1)})));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.85 + macro * 0.3), far);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           if (uGrid > 0.5) {
             vec2 g = abs(fract(vWorldP.xz / 24.0) - 0.5);
@@ -379,7 +477,17 @@ class Renderer3D {
             totalEmissiveRadiance += vec3(0.15, 1.0, 0.4) * line * 0.9;
           }
           // lava themes: low ground and deep craters glow
-          totalEmissiveRadiance += uGlow * (smoothstep(120.0, 40.0, vWorldP.y) * (0.6 + 0.4 * sin(uTime * 1.5 + vWorldP.x * 0.02)));`);
+          totalEmissiveRadiance += uGlow * (smoothstep(120.0, 40.0, vWorldP.y) * (0.6 + 0.4 * sin(uTime * 1.5 + vWorldP.x * 0.02)));
+          // arena boundary: a pulsing line where the battlefield ends
+          vec2 q = min(vWorldP.xz, vec2(${MAP3D.toFixed(1)}) - vWorldP.xz);
+          float de = abs(min(q.x, q.y));
+          float along = (q.x < q.y ? vWorldP.z : vWorldP.x);
+          float dash = step(0.45, fract(along / 24.0 - uTime * 0.6));
+          totalEmissiveRadiance += uFence * smoothstep(2.4, 0.4, de) * (0.5 + 0.9 * dash);
+          // wet sand and surf where the land meets the water
+          float wl = vWorldP.y - ${SEA3D.toFixed(1)};
+          float foam = smoothstep(-1.0, 0.5, wl) * smoothstep(3.5, 0.6, wl) * (0.6 + 0.4 * sin(uTime * 2.4 + vWorldP.x * 0.08 + vWorldP.z * 0.05));
+          totalEmissiveRadiance += vec3(0.55, 0.6, 0.62) * foam * uFoam;`);
     };
     this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
     this.terrainMesh.receiveShadow = true;
@@ -481,7 +589,6 @@ class Renderer3D {
     const geo = this.terrainMesh.geometry;
     const pos = geo.attributes.position.array, col = geo.attributes.color.array, nrm = geo.attributes.normal.array;
     const h = ter.h, soot = ter.soot, fl = ter.floor;
-    const pal = this._palette;
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * N + i, k3 = k * 3;
@@ -493,28 +600,17 @@ class Renderer3D {
         const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
         nx /= nl; ny /= nl; nz /= nl;
         nrm[k3] = nx; nrm[k3 + 1] = ny; nrm[k3 + 2] = nz;
-        // colour: cap on gentle slopes, exposed soil on steep ones, darker deep down
-        const steep = Utils.clamp((0.93 - ny) / 0.22, 0, 1);
-        const depthT = Utils.clamp((y - BEDROCK3D) / 260, 0, 1);
-        let cr = pal.soilB[0] + (pal.soilT[0] - pal.soilB[0]) * depthT;
-        let cg = pal.soilB[1] + (pal.soilT[1] - pal.soilB[1]) * depthT;
-        let cb = pal.soilB[2] + (pal.soilT[2] - pal.soilB[2]) * depthT;
-        // altitude tint (e.g. snow caps on alpine, lighter sand ridges)
-        const capC = y > pal.highAt ? pal.high : pal.cap;
-        const capW = (1 - steep) * pal.capCover;
-        cr += (capC[0] - cr) * capW; cg += (capC[1] - cg) * capW; cb += (capC[2] - cb) * capW;
-        if (fl[k] > BEDROCK3D + 1 && y <= fl[k] + 0.5) { cr = 0.42; cg = 0.44; cb = 0.48; } // towers: concrete
-        const s = soot[k] * 0.82;
-        cr *= 1 - s; cg *= 1 - s; cb *= 1 - s;
-        col[k3] = cr; col[k3 + 1] = cg; col[k3 + 2] = cb;
+        const c = this._groundColor(y, ny, soot[k], fl[k] > BEDROCK3D + 1 && y <= fl[k] + 0.5);
+        col[k3] = c[0]; col[k3 + 1] = c[1]; col[k3 + 2] = c[2];
       }
     }
     geo.attributes.position.needsUpdate = true;
     geo.attributes.color.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
 
-    // side walls only change when the perimeter does
+    // side walls (and the far land's blend band) only change when the perimeter does
     if (i0 === 0 || j0 === 0 || i1 === GRID3D || j1 === GRID3D) {
+      if (this.outerMesh && this._outerTerrain === ter && !force) this._updateOuter(false);
       const wp = this.wallMesh.geometry.attributes.position.array;
       const uv = this.wallMesh.geometry.attributes.uv.array;
       const per = this._perimeter;
@@ -549,12 +645,30 @@ class Renderer3D {
       highAt: theme.id === 'alpine' ? 230 : theme.id === 'canyon' ? 300 : 1e9,
       capCover: theme.id === 'matrix' ? 0.35 : theme.id === 'volcano' ? 0.25 : 0.92,
     };
+    // the 2D palettes are tuned for flat sprites; under PBR lighting the grass reads
+    // as plastic, so pull it toward a natural olive and let the shader add variation
+    if (theme.id === 'hills') {
+      const k = new THREE.Color(theme.cap).lerp(new THREE.Color('#6d8f3a'), 0.45);
+      this._palette.cap = [k.r, k.g, k.b];
+    }
     // the cyberpunk cap colour is neon: darken it on the surface itself
     if (theme.id === 'matrix') this._palette.cap = lin('#063014');
     if (theme.id === 'volcano') {
       // basalt: the 2D soil colours are near-black, which reads as a void under 3D lighting
       this._palette.cap = lin('#6a4c42'); this._palette.high = this._palette.cap;
       this._palette.soilT = lin('#4a3c40'); this._palette.soilB = lin('#2a2228');
+    }
+    // far-landscape dressing: bare rock and snow on the big ranges, beaches at the sea
+    const P = this._palette;
+    P.rockAt = 1e9; P.snowAt = 1e9; P.shore = null;
+    P.rock = lin('#7c7670'); P.snow = lin('#f2f6ff');
+    switch (theme.id) {
+      case 'hills': P.rockAt = 560; P.snowAt = 1050; P.shore = lin('#d8c48e'); break;
+      case 'alpine': P.rockAt = 1300; P.rock = lin('#6a7080'); P.snowAt = 1e9; P.shore = lin('#c8d4e8'); break;
+      case 'canyon': P.rockAt = 520; P.rock = lin('#b0683c'); break;
+      case 'volcano': P.rockAt = 700; P.rock = lin('#3a2c2c'); P.snowAt = 1500; P.snow = lin('#7a6a64'); P.shore = lin('#1a1214'); break;
+      case 'matrix': P.rockAt = 600; P.rock = lin('#0a2a14'); break;
+      case 'toxic': P.rockAt = 500; P.rock = lin('#4a3a5a'); P.shore = lin('#5a6a2a'); break;
     }
 
     this.skyMat.uniforms.top.value.set(theme.sky[0]);
@@ -584,6 +698,9 @@ class Renderer3D {
       this.sunSprite.visible = false;
     }
     this.skyMat.uniforms.sunDir.value.copy(sunDir);
+    this.seaMat.uniforms.sunDir.value.copy(sunDir);
+    this.seaMat.uniforms.sunCol.value.set(sun ? sun.color : '#9affb8');
+    this.seaMat.uniforms.skyCol.value.set(theme.sky[1]);
     this._sunDir = sunDir;
     this.sunSprite.position.copy(sunDir).multiplyScalar(8000);
     // light comes from the sun (raised a little so night themes still read)
@@ -611,6 +728,10 @@ class Renderer3D {
     this.seaMat.uniforms.color.value.set(x3.sea);
     const dark = c(x3.sea).multiplyScalar(0.45);
     this.seaMat.uniforms.color2.value.copy(dark);
+    this.seaMat.uniforms.shallow.value.set(theme.id === 'toxic' ? '#a8e85a' : theme.id === 'alpine' ? '#c8dcf0' : '#3fc8c0');
+    this.terrainUniforms.uFoam.value = (x3.surround === 'ocean' || x3.surround === 'sludge') ? 1 : 0;
+    this._boundaryColor = new THREE.Color(theme.id === 'matrix' ? '#39ff6a' : theme.id === 'toxic' ? '#d8ff5a' : theme.id === 'alpine' ? '#7fd4ff' : '#ffb040');
+    this.terrainUniforms.uFence.value.copy(this._boundaryColor).multiplyScalar(0.9);
     this.terrainUniforms.uGrid.value = theme.id === 'matrix' ? 1 : 0;
     this.terrainUniforms.uGlow.value.set(theme.id === 'volcano' ? '#ff4a10' : theme.id === 'toxic' ? '#2a6a10' : '#000000');
     if (theme.id !== 'volcano' && theme.id !== 'toxic') this.terrainUniforms.uGlow.value.setRGB(0, 0, 0);
@@ -649,21 +770,20 @@ class Renderer3D {
     }
     // weather particle look
     this._configureWeather(theme);
-    // tank skins may depend on theme lighting: nothing to redo
+    this._themeObj = theme;
     this._syncTerrain(true);
+    // the world beyond the arena, props, water depth and reflections
+    const ter = this.game.terrain;
+    if (ter && ter.outer) {
+      this._buildOuterMesh();
+      this._buildDepthTexture();
+    } else if (this.outerMesh) { this.outerMesh.visible = false; }
+    if (this.outerMesh) this.outerMesh.visible = !!(ter && ter.outer);
+    this._buildScenery(theme);
+    this._buildEnvMap();
   }
 
   /* ================= tanks ================= */
-
-  _skinMaterial(tank) {
-    const base = new THREE.Color(tank.color);
-    switch (tank.skin) {
-      case 'chroma': return new THREE.MeshStandardMaterial({ color: base.clone().lerp(new THREE.Color('#ffffff'), 0.25), metalness: 0.95, roughness: 0.18, envMapIntensity: 1 });
-      case 'carbon': return new THREE.MeshStandardMaterial({ color: 0x1a1c22, metalness: 0.4, roughness: 0.35, map: this._carbonTex() });
-      case 'neon': return new THREE.MeshStandardMaterial({ color: 0x06130a, emissive: base, emissiveIntensity: 0.0, metalness: 0.2, roughness: 0.5 });
-      default: return new THREE.MeshStandardMaterial({ color: base, metalness: 0.25, roughness: 0.55 });
-    }
-  }
 
   _carbonTex() {
     if (this._carbon) return this._carbon;
@@ -681,160 +801,6 @@ class Renderer3D {
     this._carbon.wrapS = this._carbon.wrapT = THREE.RepeatWrapping;
     this._carbon.colorSpace = THREE.SRGBColorSpace;
     return this._carbon;
-  }
-
-  _buildTankView(tank) {
-    const s = tank.scale;
-    const root = new THREE.Group();
-    const body = new THREE.Group();     // tilts with terrain, yaws with hull heading
-    root.add(body);
-    const paint = this._skinMaterial(tank);
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.8, metalness: 0.3 });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x3a3f4d, roughness: 0.6, metalness: 0.5 });
-
-    // tracks
-    for (const side of [-1, 1]) {
-      const track = new THREE.Mesh(new THREE.BoxGeometry(32, 7, 7), dark);
-      track.position.set(0, 3.5, side * 10);
-      track.castShadow = true;
-      body.add(track);
-      for (let w = -2; w <= 2; w++) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 7.6, 10), wheelMat);
-        wheel.rotation.x = Math.PI / 2;
-        wheel.position.set(w * 6.2, 3.3, side * 10);
-        body.add(wheel);
-      }
-    }
-    // hull: bevelled wedge
-    const hullShape = new THREE.Shape();
-    hullShape.moveTo(-16, 0); hullShape.lineTo(16, 0); hullShape.lineTo(13, 6); hullShape.lineTo(-14, 6); hullShape.closePath();
-    const hullGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 18, bevelEnabled: true, bevelThickness: 1.2, bevelSize: 1.2, bevelSegments: 2 });
-    hullGeo.translate(0, 0, -9);
-    const hull = new THREE.Mesh(hullGeo, paint);
-    hull.position.y = 6;
-    hull.castShadow = true;
-    body.add(hull);
-
-    // turret (world-frame yaw, so it lives on root, positioned by body tilt approx)
-    const turret = new THREE.Group();
-    turret.position.y = TANK3D_HEIGHT;
-    body.add(turret);
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 10, 0, TAU, 0, Math.PI / 2), paint);
-    dome.scale.set(1.15, 0.8, 1);
-    dome.castShadow = true;
-    turret.add(dome);
-    const pivot = new THREE.Group();
-    turret.add(pivot);
-    const barrels = [];
-    const offsets = tank.isBoss ? [-5, 0, 5] : [0];
-    const blen = tank.isBoss ? 38 : TANK3D_BARREL;
-    for (const off of offsets) {
-      const g = new THREE.Group();
-      g.rotation.y = -Utils.deg2rad(off);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, blen, 10), dark);
-      barrel.rotation.z = -Math.PI / 2;
-      barrel.position.x = blen / 2;
-      barrel.castShadow = true;
-      g.add(barrel);
-      const tip = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 3, 10), paint);
-      tip.rotation.z = -Math.PI / 2;
-      tip.position.x = blen - 1;
-      g.add(tip);
-      pivot.add(g);
-      barrels.push(g);
-    }
-    // antenna with team-colour light
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 14, 4), dark);
-    ant.position.set(-4, 7, 4);
-    turret.add(ant);
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(tank.color).multiplyScalar(2.2) }));
-    beacon.position.set(-4, 14.5, 4);
-    turret.add(beacon);
-
-    if (tank.skin === 'neon') {
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(hullGeo, 25),
-        new THREE.LineBasicMaterial({ color: new THREE.Color(tank.color).multiplyScalar(2.5) }));
-      edges.position.copy(hull.position);
-      body.add(edges);
-      const dEdges = new THREE.LineSegments(new THREE.EdgesGeometry(dome.geometry, 30),
-        new THREE.LineBasicMaterial({ color: new THREE.Color('#39ff6a').multiplyScalar(2) }));
-      dEdges.scale.copy(dome.scale);
-      turret.add(dEdges);
-    }
-
-    // boss: armour skirts + spikes
-    if (tank.isBoss) {
-      const skirt = new THREE.Mesh(new THREE.BoxGeometry(38, 5, 26), dark);
-      skirt.position.y = 9;
-      skirt.castShadow = true;
-      body.add(skirt);
-      for (let k = 0; k < 6; k++) {
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(1.6, 7, 6), new THREE.MeshStandardMaterial({ color: 0xaa1100, metalness: 0.6, roughness: 0.3 }));
-        spike.position.set(-14 + k * 5.6, 15, 0);
-        body.add(spike);
-      }
-    }
-
-    // shield dome (fresnel)
-    const shield = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { color: { value: new THREE.Color('#58c8ff') }, strength: { value: 1 }, time: { value: 0 } },
-      vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
-        void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); vP = position;
-        gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 color; uniform float strength, time; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-        void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.4);
-          float hex = 0.5 + 0.5 * sin(vP.y * 28.0 + time * 4.0) * sin(atan(vP.z, vP.x) * 14.0);
-          float a = (f * 0.95 + 0.06 + hex * 0.06) * strength;
-          gl_FragColor = vec4(color * (0.7 + f), a); }`,
-    }));
-    shield.visible = false;
-    root.add(shield);
-
-    // magnetic field rings
-    const mag = new THREE.Group();
-    for (let k = 0; k < 2; k++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(k ? 96 : 118, 0.9, 6, 96),
-        new THREE.MeshBasicMaterial({ color: 0xcc88ff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
-      ring.rotation.x = Math.PI / 2;
-      mag.add(ring);
-    }
-    mag.visible = false;
-    root.add(mag);
-
-    // parachute
-    const chute = new THREE.Group();
-    const canopy = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 8, 0, TAU, 0, Math.PI / 2.4),
-      new THREE.MeshStandardMaterial({ color: 0xe35555, side: THREE.DoubleSide, roughness: 0.8 }));
-    canopy.position.y = 52;
-    chute.add(canopy);
-    const lineMat = new THREE.LineBasicMaterial({ color: 0xdddddd });
-    const lp = [];
-    for (let k = 0; k < 6; k++) {
-      const a = k * TAU / 6;
-      lp.push(Math.cos(a) * 14, 50, Math.sin(a) * 14, 0, 14, 0);
-    }
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-    chute.add(new THREE.LineSegments(lg, lineMat));
-    chute.visible = false;
-    root.add(chute);
-
-    // wreck version
-    const wreck = new THREE.Group();
-    const wmat = new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 0.95 });
-    const wh = new THREE.Mesh(new THREE.BoxGeometry(28, 7, 18), wmat);
-    wh.position.y = 3.5; wh.rotation.z = 0.12; wh.castShadow = true;
-    wreck.add(wh);
-    const wb = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 20, 6), wmat);
-    wb.position.set(5, 10, 2); wb.rotation.z = -0.9; wb.rotation.x = 0.4;
-    wreck.add(wb);
-    wreck.visible = false;
-    root.add(wreck);
-
-    root.scale.setScalar(s);
-    this.scene.add(root);
-    return { root, body, turret, pivot, barrels, shield, mag, chute, wreck, beacon, paint, skin: tank.skin, smokeAcc: 0 };
   }
 
   _syncTanks(dt) {
@@ -860,6 +826,7 @@ class Renderer3D {
       v.pivot.rotation.z = Utils.deg2rad(t.angle);
       if (t.skin === 'neon') v.paint.emissiveIntensity = 0.35 + 0.15 * Math.sin(this.time * 3);
       v.beacon.visible = alive;
+      this._animateTank(t, v, dt);
       const isActive = t === g.activeTank && g.phase !== 'over';
       v.beacon.scale.setScalar(isActive ? 1.3 + 0.4 * Math.sin(this.time * 8) : 1);
       // shield
@@ -870,6 +837,7 @@ class Renderer3D {
         v.shield.position.y = 10;
         v.shield.material.uniforms.strength.value = (0.35 + 0.65 * t.shield.hp / t.shield.max) * (0.85 + 0.15 * Math.sin(this.time * 6));
         v.shield.material.uniforms.time.value = this.time;
+        v.shield.material.uniforms.hit.value = v.hitFlash;
       } else v.shield.visible = false;
       v.mag.visible = alive && t.hasUpgrade('magshield');
       if (v.mag.visible) {
@@ -913,7 +881,8 @@ class Renderer3D {
   _syncShells() {
     const g = this.game;
     const seen = new Set();
-    for (const p of g.projectiles) {
+    const list = this.replay ? this.replay.shells : g.projectiles;
+    for (const p of list) {
       seen.add(p);
       let v = this.shellViews.get(p);
       if (!v) {
@@ -923,7 +892,8 @@ class Renderer3D {
         const r = neutron ? 5 : big ? 4.2 : 2.8;
         const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(p.def.special === 'dirt' ? 1 : 3) }));
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.particleTex, color: new THREE.Color(color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-        glow.scale.setScalar(r * 7);
+        glow.scale.setScalar(r * 5);
+        glow.material.opacity = 0.75;
         mesh.add(glow);
         const trailMax = 40;
         const tg = new THREE.BufferGeometry();
@@ -966,7 +936,8 @@ class Renderer3D {
   _syncHazards() {
     const g = this.game;
     const seen = new Set();
-    for (const hz of g.hazards) {
+    const list = this.replay ? this.replay.hazards : g.hazards;
+    for (const hz of list) {
       seen.add(hz);
       let v = this.hazardViews.get(hz);
       if (!v) { v = this._buildHazardView(hz); this.hazardViews.set(hz, v); if (v.obj) this.scene.add(v.obj); }
@@ -1463,6 +1434,21 @@ class Renderer3D {
     pole.position.z = -20;
     gm.add(pole);
 
+    // the path of this tank's previous shot, so the next one can be corrected
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(600 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    lg.setAttribute('fade', new THREE.BufferAttribute(new Float32Array(600), 1).setUsage(THREE.DynamicDrawUsage));
+    this.lastTrail = new THREE.Line(lg, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: false,
+      uniforms: { color: { value: new THREE.Color('#ffc14a') }, time: { value: 0 } },
+      vertexShader: 'attribute float fade; varying float vF; void main(){ vF = fade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 color; uniform float time; varying float vF;
+        void main(){ float dash = step(0.5, fract(vF * 60.0 - time * 0.8)); gl_FragColor = vec4(color * 1.6, (0.25 + 0.35 * dash) * smoothstep(0.0, 0.04, vF)); }`,
+    }));
+    this.lastTrail.frustumCulled = false;
+    this.lastTrail.renderOrder = 5;
+    this.scene.add(this.lastTrail);
+
     // short aim ray from the barrel, always visible to players
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
@@ -1479,6 +1465,18 @@ class Renderer3D {
     this.reticle.visible = false;
     this.aimRay.visible = !!show;
     this.ghost.visible = !!(show && t.lastImpact);
+    this.lastTrail.visible = !!(show && t.lastShot && t.lastShot.points.length > 1);
+    if (this.lastTrail.visible) {
+      const pts = t.lastShot.points;
+      const geo = this.lastTrail.geometry;
+      const arr = geo.attributes.position.array, fade = geo.attributes.fade.array;
+      const n = Math.min(pts.length, 600);
+      for (let i = 0; i < n; i++) { arr[i * 3] = pts[i].x; arr[i * 3 + 1] = pts[i].y; arr[i * 3 + 2] = pts[i].z; fade[i] = i / n; }
+      geo.setDrawRange(0, n);
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.fade.needsUpdate = true;
+      this.lastTrail.material.uniforms.time.value = this.time;
+    }
     if (!show) return;
     const m = t.muzzle();
     const rp = this.aimRay.geometry.attributes.position.array;
@@ -1488,7 +1486,7 @@ class Renderer3D {
     this.aimRay.geometry.attributes.position.needsUpdate = true;
     this.aimRay.computeLineDistances();
     if (t.lastImpact) {
-      this.ghost.position.set(t.lastImpact.x, g.terrain.heightAt(t.lastImpact.x, t.lastImpact.z) + 1.5, t.lastImpact.z);
+      this.ghost.position.set(t.lastImpact.x, Math.max(SEA3D, g.terrain.worldHeightAt(t.lastImpact.x, t.lastImpact.z)) + 1.5, t.lastImpact.z);
       this.ghost.rotation.z = this.time;
     }
     const basic = t.hasUpgrade('targetcomp'), rtc = t.hasUpgrade('reticle'), wx = t.hasUpgrade('weather');
@@ -1538,6 +1536,17 @@ class Renderer3D {
     const g = this.game;
     const c = this.cam;
     for (const e of g.events) {
+      if (e.type === 'shot' && e.tank) this._onTankFired(e.tank);
+      if (e.type === 'killcam') {
+        // start the swoop from the side of the incoming shell
+        const kc = g.killcam;
+        if (kc) {
+          const s0 = kc.shell;
+          const hx = s0 ? s0.vx : kc.x - (kc.killer ? kc.killer.x : kc.x - 1);
+          const hz = s0 ? s0.vz : kc.z - (kc.killer ? kc.killer.z : kc.z);
+          c.killYaw = Math.atan2(hz, hx) + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1);
+        }
+      }
       if (e.type === 'shot' && e.shell) { c.followShell = e.shell; c.holdTimer = 0; c.holdPoint = null; }
       else if (e.type === 'explosion' && !e.isSub) {
         c.holdPoint = new THREE.Vector3(e.x, e.y, e.z);
@@ -1558,7 +1567,10 @@ class Renderer3D {
       c.followShell = next || null;
     }
     const busy = g.phase === 'sim' || g.phase === 'delay';
-    if (g.phase === 'idle' || !t) mode = 'menu';
+    const kc = g.killcam;
+    if (this.replay) mode = 'replay';
+    else if (kc && kc.stage !== 'out' && g.phase !== 'idle') mode = 'killcam';
+    else if (g.phase === 'idle' || !t) mode = 'menu';
     else if (busy && c.followShell && c.userMode !== 'overview') mode = 'chase';
     else if (busy && c.holdPoint && c.holdTimer > 0 && c.userMode !== 'overview') mode = 'hold';
     else if (g.phase === 'roundend') mode = 'cinematic';
@@ -1606,7 +1618,7 @@ class Renderer3D {
         lookTarget.set(s.x + v.x * 0.25, s.y + v.y * 0.15, s.z + v.z * 0.25);
         const side = new THREE.Vector3(-hv.z, 0, hv.x);
         camPos.set(s.x - hv.x * 160 + side.x * 70, s.y + 70, s.z - hv.z * 160 + side.z * 70);
-        const floor = (g.terrain.inBounds(camPos.x, camPos.z) ? g.terrain.heightAt(camPos.x, camPos.z) : SEA3D) + 25;
+        const floor = Math.max(SEA3D, g.terrain.worldHeightAt(camPos.x, camPos.z)) + 25;
         if (camPos.y < floor) camPos.y = floor;
         break;
       }
@@ -1621,6 +1633,38 @@ class Renderer3D {
         camPos.set(hp.x + dir.x * d, hp.y + d * 0.55, hp.z + dir.z * d);
         break;
       }
+      case 'killcam': {
+        // low, close, side-on to the victim; a slow dolly around it
+        c.killYaw += dt * 0.22;
+        const v = kc.victim;
+        const r = 150 * v.scale + 50;
+        lookTarget.set(v.x, v.y + 12 * v.scale, v.z);
+        camPos.set(v.x + Math.cos(c.killYaw) * r, v.y + 42 * v.scale, v.z + Math.sin(c.killYaw) * r);
+        this._focusDist = r;
+        break;
+      }
+      case 'replay': {
+        const R = this.replay;
+        c.replayYaw += dt * 0.15;
+        const f = R.focus;
+        if (f && !f.dead && !R.swapped) {
+          // track the shell from a low side angle
+          const hv = new THREE.Vector3(f.vx, 0, f.vz);
+          if (hv.lengthSq() < 1) hv.set(1, 0, 0);
+          hv.normalize();
+          const side = new THREE.Vector3(-hv.z, 0, hv.x);
+          lookTarget.set(f.x + f.vx * 0.12, f.y + f.vy * 0.05, f.z + f.vz * 0.12);
+          camPos.set(f.x - hv.x * 90 + side.x * 140, f.y + 30, f.z - hv.z * 90 + side.z * 140);
+          this._focusDist = 165;
+        } else {
+          const ip = R.impact || (R.rec.shooter ? { x: R.rec.shooter.x, y: R.rec.shooter.y, z: R.rec.shooter.z, r: 30 } : { x: MAP3D / 2, y: 200, z: MAP3D / 2, r: 30 });
+          const d = 200 + (ip.r || 30) * 3;
+          lookTarget.set(ip.x, ip.y + (ip.r || 30) * 0.6, ip.z);
+          camPos.set(ip.x + Math.cos(c.replayYaw) * d, ip.y + d * 0.42, ip.z + Math.sin(c.replayYaw) * d);
+          this._focusDist = d;
+        }
+        break;
+      }
       case 'cinematic': {
         c.menuT += dt * 0.25;
         const w = g.tanks.find(k => k.alive) || t;
@@ -1633,14 +1677,19 @@ class Renderer3D {
     if (!busy) { c.followShell = null; if (c.holdTimer <= 0) c.holdPoint = null; }
 
     // keep the camera out of the ground
-    if (g.terrain && mode !== 'menu') {
-      const gx = Utils.clamp(camPos.x, 0, MAP3D), gz = Utils.clamp(camPos.z, 0, MAP3D);
-      const gh = (g.terrain.inBounds(camPos.x, camPos.z) ? g.terrain.heightAt(gx, gz) : SEA3D) + 18;
+    if (g.terrain) {
+      const gh = Math.max(SEA3D, g.terrain.worldHeightAt(camPos.x, camPos.z)) + 18;
       if (camPos.y < gh) camPos.y = gh;
     }
-    const k = 1 - Math.pow(mode === 'chase' ? 0.0005 : 0.004, dt);
+    const fast = mode === 'chase' || mode === 'replay';
+    const k = 1 - Math.pow(fast ? 0.0005 : mode === 'killcam' ? 0.02 : 0.004, dt);
     c.pos.lerp(camPos, k);
-    c.lookAt.lerp(lookTarget, 1 - Math.pow(mode === 'chase' ? 0.0001 : 0.002, dt));
+    c.lookAt.lerp(lookTarget, 1 - Math.pow(fast ? 0.0001 : mode === 'killcam' ? 0.005 : 0.002, dt));
+    // the eye itself must never end up underground either (lerps cut corners)
+    if (g.terrain) {
+      const eh = Math.max(SEA3D, g.terrain.worldHeightAt(c.pos.x, c.pos.z)) + 8;
+      if (c.pos.y < eh) c.pos.y = eh;
+    }
     this.camera.position.copy(c.pos);
     const sh = FX3D.shakeMag;
     if (sh > 0.2) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
@@ -1659,19 +1708,25 @@ class Renderer3D {
 
   render(dt) {
     const g = this.game;
+    const realDt = dt;
+    // world animation follows game time (slow motion) except during replays
+    if (!this.replay) dt *= (g.timeScale || 1);
+    else dt *= 0.5;
     this.time += dt;
     if (g.terrain && g.theme.id !== this._themeId) this.applyTheme(g.theme);
     if (g.terrain && g.terrain !== this._terrainRef) this.applyTheme(g.theme);
     if (g.settings.weather === 'wtf' && this._weatherKind !== 'wtf') this._configureWeather(g.theme);
 
     this._syncTerrain(false);
+    this._syncBoundary();
+    this._syncScenery();
     this._syncTanks(dt);
     this._syncShells();
     this._syncHazards();
     this._syncFireballs();
     this._syncParticles();
     this._syncAimGuides();
-    this._updateCamera(dt);
+    this._updateCamera(realDt);
 
     // animate world
     this.skyMat.uniforms.time.value = this.time;
@@ -1707,6 +1762,27 @@ class Renderer3D {
     this.renderer.toneMappingExposure = (this._exposureBase || 1) * (1 + FX3D.flashAlpha * 1.5);
     this.bloomPass.strength = 0.55 + FX3D.flashAlpha * 1.2 + dim * 0.4;
 
+    // cinematic grade: kill cam / replay get depth of field, deeper vignette,
+    // a little chromatic fringe and desaturation
+    const cineWanted = (this.camMode === 'killcam' || this.camMode === 'replay') ? 1 : 0;
+    this._cine += (cineWanted - this._cine) * Math.min(1, realDt * 4);
+    const cine = this._cine;
+    // slow motion stretches the white-hot phase: hold the glare back
+    this.bloomPass.strength *= 1 - cine * 0.45;
+    this.renderer.toneMappingExposure *= 1 - cine * Math.min(0.35, FX3D.flashAlpha * 0.5 + 0.12);
+    const gu = this.gradePass.uniforms;
+    gu.time.value = this.time;
+    gu.vignette.value = 0.32 + cine * 0.35;
+    gu.saturation.value = 1.08 - cine * 0.22;
+    gu.contrast.value = 1.06 + cine * 0.1;
+    gu.aberration.value = cine * 0.006;
+    this.bokehPass.enabled = cine > 0.05 && this.quality !== 'low';
+    if (this.bokehPass.enabled) {
+      const bu = this.bokehPass.uniforms;
+      bu.focus.value = this.camera.position.distanceTo(this.cam.lookAt);
+      bu.aperture.value = 0.000045 * cine;
+      bu.maxblur.value = 0.0045 * cine;
+    }
     if (this.quality === 'low') this.renderer.render(this.scene, this.camera);
     else this.composer.render(dt);
   }
