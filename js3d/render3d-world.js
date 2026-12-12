@@ -433,15 +433,23 @@ Object.assign(Renderer3D.prototype, {
     this._buildOuterScenery(theme);
   },
 
-  _syncScenery() {
+  _syncScenery(dt = 0) {
     const ter = this.game.terrain;
     if (!ter || !this.sceneryMeshes) return;
     this.sceneryUniforms.uTime.value = this.time;
     const w = this.game.wind || { x: 0, z: 0 };
     this.sceneryUniforms.uWind.value.set(w.x, w.z);
-    if (ter.sceneryVersion === this._sceneryVer && this._sceneryTer === ter) return;
+    // a new battlefield or a replay starting / ending snaps everything into place
+    if (this._sceneryTer !== ter || this._sceneryReplay !== this.replay || !this._sceneryTilt) {
+      this._sceneryTilt = new WeakMap();
+      this._sceneryReplay = this.replay;
+      this._sceneryVer = -1;
+    }
+    if (ter.sceneryVersion === this._sceneryVer && this._sceneryTer === ter && !this._sceneryAnimating) return;
     this._sceneryVer = ter.sceneryVersion;
     this._sceneryTer = ter;
+    const tilt = this._sceneryTilt;
+    let animating = false;
     for (const m of Object.values(this.sceneryMeshes)) m.count = 0;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), p = new THREE.Vector3(), sc = new THREE.Vector3();
@@ -455,9 +463,19 @@ Object.assign(Renderer3D.prototype, {
       } else if (o.st === 3) kind = 'charred';
       const mesh = this.sceneryMeshes[kind];
       if (!mesh || mesh.count >= mesh.instanceMatrix.count) continue;
-      const tl = Math.hypot(o.tx, o.tz);
+      // shown tilt chases the real one like a toppling trunk: slow, then faster
+      let cur = tilt.get(o);
+      if (!cur) { cur = { x: o.tx, z: o.tz, w: 0 }; tilt.set(o, cur); }
+      else if (cur.x !== o.tx || cur.z !== o.tz) {
+        const ex = o.tx - cur.x, ez = o.tz - cur.z, el = Math.hypot(ex, ez);
+        cur.w = Math.min(6, cur.w + dt * (2.5 + Math.hypot(cur.x, cur.z) * 9));
+        const step = Math.max(cur.w * dt, 1e-4);
+        if (step >= el) { cur.x = o.tx; cur.z = o.tz; cur.w = 0; }
+        else { cur.x += ex / el * step; cur.z += ez / el * step; animating = true; }
+      }
+      const tl = Math.hypot(cur.x, cur.z);
       if (tl > 1e-3 && kind !== 'stump' && kind !== 'rubble') {
-        dir.set(Math.sin(tl) * o.tx / tl, Math.cos(tl), Math.sin(tl) * o.tz / tl);
+        dir.set(Math.sin(tl) * cur.x / tl, Math.cos(tl), Math.sin(tl) * cur.z / tl);
         q.setFromUnitVectors(up, dir);
       } else q.identity();
       qy.setFromAxisAngle(up, o.r);
@@ -468,6 +486,7 @@ Object.assign(Renderer3D.prototype, {
       mesh.setMatrixAt(mesh.count++, m4);
     }
     for (const m of Object.values(this.sceneryMeshes)) m.instanceMatrix.needsUpdate = true;
+    this._sceneryAnimating = animating;
   },
 
   /* ---------------- scenery: dense decorative scatter beyond the arena ---------------- */

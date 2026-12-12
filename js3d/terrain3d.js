@@ -19,6 +19,7 @@ const SCENERY_DIMS3D = {
   pine: [36, 7], oak: [30, 9], rock: [9, 8], cactus: [26, 5], deadtree: [26, 6],
   crystal: [22, 6], pylon: [46, 5], barrel: [9, 4], fungus: [24, 9], ruin: [20, 12],
 };
+const SCENERY_FELLED3D = 1.5;   // tilt (radians) of something lying flat
 const SCENERY_TREES3D = new Set(['pine', 'oak', 'cactus', 'deadtree', 'fungus', 'pylon']);
 const SCENERY_SETS3D = {
   hills:   [['pine', 0.42], ['oak', 0.36], ['rock', 0.16], ['ruin', 0.06]],
@@ -45,6 +46,7 @@ class Terrain3D {
     this.outer = null;         // far landscape grid (see setStyle)
     this.scenery = [];         // trees, rocks, ruins... inside the arena
     this.sceneryVersion = 0;
+    this.crushed = [];          // [item, destroyed?] pushed over by tanks, drained by the game
     this.generate();
   }
 
@@ -358,18 +360,60 @@ class Terrain3D {
       const dx = o.x - x, dz = o.z - z;
       const d = Math.max(0, Math.sqrt(dx * dx + (cy - y) * (cy - y) * 0.6 + dz * dz) - dim[1] * o.s * 0.6);
       if (d < r * 0.8) { o.st = 2; o.fire = 0; destroyed.push(o); continue; }
-      if (d < r * 1.9 && SCENERY_TREES3D.has(o.k)) {
+      if (d < r * 2.2 && (SCENERY_TREES3D.has(o.k) || o.k === 'barrel')) {
         const hl = Math.hypot(dx, dz) || 1;
-        const ang = (1 - (d - r * 0.8) / (r * 1.1)) * 1.25;
+        // the inner ring is flattened outright, the outer ring left leaning
+        const ang = d < r * 1.5 ? SCENERY_FELLED3D : (1 - (d - r * 1.5) / (r * 0.7)) * 0.9 + 0.15;
         o.tx += dx / hl * ang; o.tz += dz / hl * ang;
         const m = Math.hypot(o.tx, o.tz);
-        if (m > 1.45) { o.tx *= 1.45 / m; o.tz *= 1.45 / m; }
+        if (m > SCENERY_FELLED3D) { o.tx *= SCENERY_FELLED3D / m; o.tz *= SCENERY_FELLED3D / m; }
         if (o.st === 0) o.st = 1;
         knocked.push(o);
       }
     }
     if (destroyed.length || knocked.length) this.sceneryVersion++;
     return { destroyed, knocked };
+  }
+
+  /**
+   * A tank of hit-radius tr moving to (x,z) along (dx,dz). Trees, cacti, fungi,
+   * pylons and barrels in the way are pushed over in the direction of travel,
+   * crystals shatter; rocks and ruins stop the tank. Returns
+   * { blocked, knocked, destroyed } and queues what broke in this.crushed so
+   * the game can play sounds / effects for it.
+   */
+  crushScenery(x, z, dx, dz, tr, fromX, fromZ) {
+    const knocked = [], destroyed = [];
+    const near = [];
+    for (const o of this.scenery) {
+      if (o.st === 2 || o.st === 4) continue;
+      const rr = tr + SCENERY_DIMS3D[o.k][1] * o.s * 0.55;
+      const d = Math.hypot(o.x - x, o.z - z);
+      if (d > rr) continue;
+      if (o.k === 'rock' || o.k === 'ruin') {
+        // solid: only block if this step gets closer (lets a stuck tank back away)
+        if (d < Math.hypot(o.x - fromX, o.z - fromZ) - 1e-6) return { blocked: true, knocked, destroyed };
+        continue;
+      }
+      near.push([o, rr]);
+    }
+    for (const [o, rr] of near) {
+      if (o.k === 'crystal') { o.st = 2; destroyed.push(o); continue; }
+      if (Math.hypot(o.tx, o.tz) > SCENERY_FELLED3D * 0.9) continue;   // already flat
+      const hl = Math.hypot(dx, dz) || 1;
+      // fall along the direction of travel, splayed a little to the side it was hit on
+      const side = ((o.x - x) * -dz + (o.z - z) * dx) / hl;
+      const sx = dx / hl - dz / hl * Utils.clamp(side / rr, -0.5, 0.5), sz = dz / hl + dx / hl * Utils.clamp(side / rr, -0.5, 0.5);
+      const sl = Math.hypot(sx, sz) || 1;
+      o.tx = sx / sl * SCENERY_FELLED3D; o.tz = sz / sl * SCENERY_FELLED3D;
+      if (o.st === 0) o.st = 1;
+      knocked.push(o);
+    }
+    if (knocked.length || destroyed.length) {
+      this.sceneryVersion++;
+      this.crushed.push(...knocked.map(o => [o, 0]), ...destroyed.map(o => [o, 1]));
+    }
+    return { blocked: false, knocked, destroyed };
   }
 
   /** Napalm: set flammable things alight. */

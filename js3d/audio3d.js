@@ -526,6 +526,7 @@ class SpatialAudio3D {
     size = Utils.clamp(size, 0.1, 1);
     const v = this._voice(x, y, z, { ref: 90 + size * 150, life: 3 });
     if (!v) return;
+    v.input.gain.value = 0.6;
     if (surround === 'lava') {
       this._nz(v, { dur: 2.2, type: 'highpass', f0: 2500, g: 0.45, attack: 0.02 });
       this._nz(v, { buf: 'brown', dur: 0.8, type: 'lowpass', f0: 300, f1: 60, g: 0.9 });
@@ -997,7 +998,7 @@ class SpatialAudio3D {
       if (this._shoreT <= 0) { this._shoreT = 0.6; this._shore = this._findShore(game); }
       if (this._shore) {
         const s = this._shore;
-        const lv = this._loop('shore', s.x, SEA3D + 4, s.z, 160, (lv) => {
+        const lv = this._loop('shore', s.x, SEA3D + 4, s.z, 70, (lv) => {
           if (surround === 'ocean') {
             const n = this._lsrc(lv, 'brown');
             const sg = this._gain(0.5);
@@ -1015,7 +1016,7 @@ class SpatialAudio3D {
             this._chain(this._lsrc(lv, 'brown'), this._filt('lowpass', 240), this._gain(0.6), lv.input);
           }
         });
-        this._level(lv, 0.8, 0.5);
+        this._level(lv, surround === 'ocean' ? 0.22 : 0.3, 0.5);
       }
     }
 

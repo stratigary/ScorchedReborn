@@ -83,15 +83,15 @@ const FX3D = {
     this.fireballs.push({ x, y, z, r, life: 0.55 + r * 0.004, age: 0, color: opts.color || '#ffb347', nuclear: !!opts.nuclear });
     this.ring(x, y, z, r * 2.2, 0.5, '#ffd9a0', true);
     if (r > 45) this.ring(x, y, z, r * 3.2, 0.8, 'rgba(255,255,255,0.8)', false);
-    this.light(x, y + r * 0.4, z, opts.color || '#ffaa55', 6 + r * 0.12, r * 7, 0.35 + r * 0.004);
+    this.light(x, y + r * 0.4, z, opts.color || '#ffaa55', 4 + r * 0.07, r * 7, 0.35 + r * 0.004);
 
     const glowN = Math.min(18, 6 + r * 0.14);
     for (let i = 0; i < glowN; i++) {
       this.spawn({
         x: x + Utils.rand(-r, r) * 0.25, y: y + Utils.rand(0, r * 0.4), z: z + Utils.rand(-r, r) * 0.25,
         vx: Utils.rand(-30, 30), vy: Utils.rand(10, 60), vz: Utils.rand(-30, 30),
-        life: Utils.rand(0.2, 0.5), size: Utils.rand(r * 0.35, r * 0.75),
-        color: Utils.choice(['#fff3c0', '#ffc24a', '#ff8a2a']), grav: -0.05, kind: 'glow',
+        life: Utils.rand(0.2, 0.5), size: Utils.rand(r * 0.3, r * 0.6),
+        color: Utils.choice(['#ffd890', '#ffb440', '#ff8a2a']), grav: -0.05, kind: 'glow',
       });
     }
     const n = Math.min(110, 24 + r * 1.3);

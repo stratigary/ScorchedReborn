@@ -803,6 +803,15 @@ class Game3D {
       this.terrain.settleScenery();
     }
     this._updateFires(dt);
+    // trees and barrels flattened by tanks: sounds and debris
+    const crushed = this.terrain.crushed;
+    if (crushed && crushed.length) {
+      const knocked = crushed.filter(c => !c[1]).map(c => c[0]), broken = crushed.filter(c => c[1]).map(c => c[0]);
+      crushed.length = 0;
+      Audio3D.scenery(broken, knocked);
+      for (const o of broken) FX3D.sceneryDebris(o, this.theme);
+      for (const o of knocked) if (SCENERY_TREES3D.has(o.k)) FX3D.leafFall(o, this.theme);
+    }
 
     let anyFalling = false;
     for (const t of this.tanks) {

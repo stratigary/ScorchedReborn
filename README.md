@@ -48,9 +48,10 @@ land or splash into the sea beyond it.
 
 Each theme scatters destructible scenery across the arena: pines, oaks, rocks,
 ruins, cacti, burnt trees, glowing crystals, neon pylons, giant fungi and toxic
-barrels. Blasts shatter what they hit and knock nearby trees over, napalm sets
-them alight, craters drop them and dirt buries them, and toxic barrels go up in
-chain reactions. All of it is saved with the match.
+barrels. Blasts shatter what they hit and topple the trees around them, tanks
+flatten trees, cacti and barrels they drive into (rocks and ruins stop them),
+napalm sets them alight, craters drop them and dirt buries them, and toxic
+barrels go up in chain reactions. All of it is saved with the match.
 
 - **Kill cam** — when a shot is about to destroy a tank, time slows to a crawl
   and the camera swoops in beside the victim, with letterbox bars, depth of

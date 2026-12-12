@@ -100,6 +100,8 @@ class Tank3D extends Tank {
     if (dh > moved * maxClimb) return false;           // too steep
     const cost = moved * this.fuelPerUnit;
     if (this.fuel < cost) return false;
+    // trees and barrels go down under the tracks; rocks and ruins stop us
+    if (terrain.crushScenery && terrain.crushScenery(nx, nz, nx - this.x, nz - this.z, this.radius * 0.8, this.x, this.z).blocked) return false;
     this.fuel -= cost;
     this.x = nx; this.z = nz;
     this.y = terrain.heightAt(this.x, this.z);

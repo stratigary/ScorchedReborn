@@ -131,7 +131,7 @@ class Renderer3D {
       };
       this.composer.addPass(this.gtaoPass);
     } catch (e) { this.gtaoPass = null; }
-    this.bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1600, 900), 0.55, 0.5, 0.82);
+    this.bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1600, 900), 0.3, 0.4, 0.9);
     this.composer.addPass(this.bloomPass);
     // depth of field for the kill cam and replays
     this.bokehPass = new THREE.BokehPass(this.scene, this.camera, { focus: 200, aperture: 0.00012, maxblur: 0.009 });
@@ -220,9 +220,9 @@ class Renderer3D {
           vec3 col = mix(horizon, top, smoothstep(0.0, 0.65, h));
           col = mix(col, bottom, smoothstep(0.0, -0.25, h));
           float d = dot(normalize(vDir), normalize(sunDir));
-          col += sunColor * pow(max(d, 0.0), 24.0) * glow * 0.6;
-          col += sunColor * pow(max(d, 0.0), 300.0) * glow;
-          col = mix(col, sunColor * 1.6, smoothstep(sunSize, sunSize + 0.0004, d));
+          col += sunColor * pow(max(d, 0.0), 24.0) * glow * 0.4;
+          col += sunColor * pow(max(d, 0.0), 300.0) * glow * 0.6;
+          col = mix(col, sunColor * 1.05, smoothstep(sunSize, sunSize + 0.0004, d));
           if (grid > 0.5) {
             // cyberpunk: faint scrolling scanlines in the sky
             float s = sin((h * 380.0) - time * 3.0);
@@ -260,7 +260,7 @@ class Renderer3D {
     // moon / big sun disc sprite
     this.sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this._softTexture(128, [[0, 'rgba(255,255,255,1)'], [0.32, 'rgba(255,255,255,1)'], [0.36, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0)']]),
-      fog: false, depthWrite: false, transparent: true,
+      fog: false, depthWrite: false, transparent: true, opacity: 0.8,
     }));
     this.sunSprite.renderOrder = -8;
     this.scene.add(this.sunSprite);
@@ -367,7 +367,7 @@ class Renderer3D {
             col = mix(color2, color, w);
             col = mix(shallow, col, smoothstep(0.0, 70.0, depth));
             col = mix(col, skyCol, fres * 0.55);
-            col += sunCol * spec * 2.2;
+            col += sunCol * spec * 1.2;
             col += vec3(0.9, 0.95, 1.0) * smoothstep(0.92, 1.0, w) * 0.2;
             float surf = smoothstep(10.0, 0.5, depth) * (0.55 + 0.45 * sin(depth * 1.3 - time * 2.2 + fbm(p * 0.05) * 6.0));
             col = mix(col, vec3(0.95, 0.98, 1.0), clamp(surf, 0.0, 1.0) * 0.75);
@@ -709,8 +709,8 @@ class Renderer3D {
     ld.normalize();
     this.sun.position.set(MAP3D / 2 + ld.x * 2200, ld.y * 2200, MAP3D / 2 + ld.z * 2200);
     this.sun.color.set(x3.sunColor);
-    this.sun.intensity = x3.sunI;
-    this._sunBase = x3.sunI;
+    this.sun.intensity = x3.sunI * 0.9;
+    this._sunBase = x3.sunI * 0.9;
     this.hemi.color.set(x3.hemiSky);
     this.hemi.groundColor.set(x3.hemiGround);
     this.hemi.intensity = x3.hemiI;
@@ -718,8 +718,8 @@ class Renderer3D {
     this.scene.fog.color.set(x3.fog);
     this.scene.fog.density = x3.fogDensity;
     this._fogBase = x3.fogDensity;
-    this.renderer.toneMappingExposure = x3.exposure;
-    this._exposureBase = x3.exposure;
+    this.renderer.toneMappingExposure = x3.exposure * 0.95;
+    this._exposureBase = x3.exposure * 0.95;
     this.stars.visible = !!theme.stars || theme.id === 'matrix' || theme.id === 'volcano';
     this.stars.material.color.set(theme.id === 'matrix' ? '#39ff6a' : theme.id === 'volcano' ? '#ff9a6a' : '#ffffff');
 
@@ -1111,7 +1111,7 @@ class Renderer3D {
       } else {
         if (na >= A.max) continue;
         ap[na * 3] = p.x; ap[na * 3 + 1] = p.y; ap[na * 3 + 2] = p.z;
-        const boost = p.kind === 'glow' ? 2.2 : 3.0;
+        const boost = p.kind === 'glow' ? 1.6 : 2.4;
         const a = p.kind === 'glow' ? Math.min(1, lifeT) * 0.6 : Math.min(1, lifeT * 2);
         ac[na * 4] = c[0] * boost; ac[na * 4 + 1] = c[1] * boost; ac[na * 4 + 2] = c[2] * boost; ac[na * 4 + 3] = a;
         as[na] = p.kind === 'glow' ? p.size * (1 + p.age * 2) : p.size;
@@ -1145,7 +1145,7 @@ class Renderer3D {
           vec3 col = mix(color * vec3(1.0, 0.45, 0.15), color, smoothstep(0.1, 0.6, heat));
           col = mix(col, vec3(1.0, 0.92, 0.7), smoothstep(0.75, 1.0, heat));
           float a = facing * (0.55 + n * 0.7) * (1.0 - smoothstep(0.25, 0.9, t));
-          gl_FragColor = vec4(col * 1.15, a * 0.9);
+          gl_FragColor = vec4(col * 0.85, a * 0.75);
         }`,
     });
   }
@@ -1180,7 +1180,7 @@ class Renderer3D {
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         uniforms: { color: { value: new THREE.Color() }, a: { value: 1 } },
         vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }',
-        fragmentShader: 'uniform vec3 color; uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0-abs(dot(vN,vV)), 3.0); gl_FragColor = vec4(color*1.6, f*a); }',
+        fragmentShader: 'uniform vec3 color; uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0-abs(dot(vN,vV)), 3.0); gl_FragColor = vec4(color*1.1, f*a); }',
       }));
       const grp = new THREE.Group();
       grp.add(flat, shell);
@@ -1719,7 +1719,7 @@ class Renderer3D {
 
     this._syncTerrain(false);
     this._syncBoundary();
-    this._syncScenery();
+    this._syncScenery(dt);
     this._syncTanks(dt);
     this._syncShells();
     this._syncHazards();
@@ -1761,8 +1761,8 @@ class Renderer3D {
     this.sun.intensity = (this._sunBase || 2) * (1 - dim * 0.9);
     this.hemi.intensity = (this._hemiBase || 1) * (1 - dim * 0.85);
     if (FX3D.tintAlpha > 0.01) this.hemi.color.lerp(new THREE.Color('#40ff70'), FX3D.tintAlpha * 0.05);
-    this.renderer.toneMappingExposure = (this._exposureBase || 1) * (1 + FX3D.flashAlpha * 1.5);
-    this.bloomPass.strength = 0.55 + FX3D.flashAlpha * 1.2 + dim * 0.4;
+    this.renderer.toneMappingExposure = (this._exposureBase || 1) * (1 + FX3D.flashAlpha * 0.6);
+    this.bloomPass.strength = 0.3 + FX3D.flashAlpha * 0.5 + dim * 0.25;
 
     // cinematic grade: kill cam / replay get depth of field, deeper vignette,
     // a little chromatic fringe and desaturation

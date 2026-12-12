@@ -370,6 +370,40 @@ vm.runInContext(`
     assert(tb.scenery.some(q => q.k === 'barrel'), 'no barrels on toxic');
   }
 
+  /* --- trees: felled by nearby blasts, pushed over by tanks; rocks block tanks --- */
+  {
+    const g = flatGame([{ name: 'D', type: 'human' }, { name: 'E', type: 'human' }]);
+    const T = g.terrain, a = g.tanks[0];
+    T.scenery = [];
+    const prop = (k, x, z) => { const o = { k, x, y: T.heightAt(x, z), z, s: 1, r: 0, st: 0, tx: 0, tz: 0, fire: 0 }; T.scenery.push(o); return o; };
+    // blast 1.2 radii away flattens a pine, away from the blast
+    const pine = prop('pine', 400, 400);
+    g.phase = 'sim';
+    g.applyExplosion(370, 205, 400, ItemCatalog.byId.missile, null, {});
+    assert(pine.st === 1 && Math.hypot(pine.tx, pine.tz) > 1.3 && pine.tx > 0, 'blast did not fell the tree: ' + JSON.stringify([pine.st, pine.tx, pine.tz]));
+    // driving into a tree pushes it over along the direction of travel
+    a.x = 800; a.z = 800; a.y = 200; a.heading = 0; a.fuel = 100;
+    const oak = prop('oak', 830, 800);
+    T.crushed.length = 0;
+    for (let i = 0; i < 60; i++) a.drive(1, 1 / 60, T);
+    assert(a.x > 820, 'tree stopped the tank: x=' + a.x);
+    assert(oak.st === 1 && oak.tx > 1.3, 'tank did not push the tree over');
+    assert(T.crushed.length === 1, 'crushed tree not queued');
+    g.phase = 'aim';
+    g.update(1 / 60);
+    assert(T.crushed.length === 0, 'crushed queue not drained');
+    // a rock is solid
+    a.x = 800; a.z = 1000; a.heading = 0;
+    const rock = prop('rock', 840, 1000);
+    for (let i = 0; i < 120; i++) a.drive(1, 1 / 60, T);
+    assert(a.x < 840 - 8, 'tank drove through a rock: x=' + a.x);
+    assert(rock.st === 0, 'rock changed');
+    const xs = a.x;
+    a.heading = Math.PI;
+    for (let i = 0; i < 20; i++) a.drive(1, 1 / 60, T);
+    assert(a.x < xs - 5, 'tank could not back away from a rock');
+  }
+
   /* --- kill cam: a lethal shot slows time, then it returns to normal --- */
   {
     const g = flatGame([{ name: 'K', type: 'human' }, { name: 'V', type: 'human' }]);
