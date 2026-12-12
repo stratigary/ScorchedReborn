@@ -33,7 +33,7 @@ const root = path.join(__dirname, '..');
 const files = [
   'js/utils.js', 'js/audio.js', 'js/sayings.js', 'js/items.js', 'js/themes.js',
   'js/tank.js', 'js/ai.js', 'js/persistence.js',
-  'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/audio3d.js', 'js3d/tank3d.js',
+  'js3d/core3d.js', 'js3d/terrain3d.js', 'js3d/fx3d.js', 'js3d/sounds3d.js', 'js3d/audio3d.js', 'js3d/tank3d.js',
   'js3d/projectile3d.js', 'js3d/ai3d.js', 'js3d/game3d.js', 'js3d/replay3d.js',
 ];
 for (const f of files) {
@@ -469,6 +469,20 @@ vm.runInContext(`
     for (let i = 0; i < hBefore.length; i++) diff = Math.max(diff, Math.abs(hBefore[i] - g.terrain.h[i]));
     assert(diff < 1e-4, 'replay changed the terrain: ' + diff);
     g.tanks.forEach((t, i) => assert(t.x === pos[i][0] && t.y === pos[i][1] && t.health === pos[i][3] && t.alive === pos[i][4], 'replay changed a tank'));
+  }
+
+  /* --- sounds/ folder: file names map to slots, listings are parsed --- */
+  {
+    const S = SoundBank3D;
+    const cases = { 'explosion-large.wav': 'explosion-large', 'Explosion-Large-2.OGG': 'explosion-large', 'explosion_03.mp3': 'explosion',
+      'explosion.wav': 'explosion', 'explosion-small (1).flac': 'explosion-small', 'nuke.ogg': 'nuke', 'cannon heavy.wav': 'cannon',
+      'tank-destroyed.wav': 'tank-destroyed', 'splash2.wav': 'splash', 'explosions.wav': null, 'boom.wav': null, 'readme.md': null };
+    for (const [n, want] of Object.entries(cases)) assert(S.slotOf(n) === want, 'slotOf(' + n + ') = ' + S.slotOf(n));
+    const py = '<ul><li><a href="README.md">README.md</a></li><li><a href="explosion-large%202.wav">x</a></li><li><a href="cannon.ogg">c</a></li></ul>';
+    const hs = '<a href="./nuke.mp3">nuke</a> <a href="/sounds/splash.wav">s</a> <a href="https://github.com/x/y">gh</a> <a href="../">up</a>';
+    assert(JSON.stringify(S._parseListing(py)) === JSON.stringify(['explosion-large 2.wav', 'cannon.ogg']), 'python listing: ' + S._parseListing(py));
+    assert(JSON.stringify(S._parseListing(hs)) === JSON.stringify(['nuke.mp3', 'splash.wav']), 'http-server listing: ' + S._parseListing(hs));
+    assert(S.find(['explosion']) === null, 'sound found with nothing loaded');
   }
 
   /* --- spatial audio is a silent no-op without Web Audio --- */

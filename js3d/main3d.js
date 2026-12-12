@@ -41,6 +41,18 @@
     try { localStorage.setItem(AUDIO_KEY, audioMode); } catch (e) { /* ignore */ }
   }
   setAudioMode(audioMode);
+
+  // recorded sounds dropped into sounds/ (found and decoded in the background)
+  SoundBank3D.onChange = (bank) => {
+    const text = bank.describe();
+    for (const id of ['opt-snd-status', 'pause-snd-status']) {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.classList.toggle('hidden', !text);
+    }
+  };
+  SoundBank3D.onChange(SoundBank3D);
+  SoundBank3D.start();
   document.getElementById('opt-audio').addEventListener('change', e => setAudioMode(e.target.value));
   document.getElementById('pause-audio').addEventListener('change', e => setAudioMode(e.target.value));
 

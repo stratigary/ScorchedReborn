@@ -88,6 +88,12 @@ battle wind, and birds, hawks, creaking ice or data blips fill the quiet
 down. **3D audio** (menu or pause screen) picks *Headphones*, which uses HRTF
 so sounds come from above, behind and around you, or *Speakers*, plain stereo.
 
+Every sound is synthesized, but you can drop your own recordings into
+[`sounds/`](sounds/README.md): files named `explosion-small…`,
+`explosion-medium…`, `explosion-large…`, `explosion…`, `nuke…`, `cannon…`,
+`tank-destroyed…` or `splash…` replace the matching synthesized sound and are
+still placed in 3D. This needs the game served over http (see Play).
+
 | Key | Action |
 | --- | --- |
 | ← / → | Turn the turret (bearing) |
@@ -169,6 +175,7 @@ js3d/
   terrain3d.js    arena heightfield (craters, mounds, fissures, landslides, saves),
                   the far landscape beyond it, and destructible scenery
   fx3d.js         renderer-agnostic particles, rings, fireballs, mushroom clouds
+  sounds3d.js     finds and loads optional recordings dropped into sounds/
   audio3d.js      spatial audio: HRTF panning, distance delay & absorption, themed
                   reverb, layered blasts, engines, whistles, ambience
   tank3d.js       Tank subclass: heading, bearing, driving, 3D muzzle
@@ -184,6 +191,7 @@ js3d/
 vendor/three.bundle.min.js  prebuilt three.js r187 (MIT, see LICENSE-three.txt)
 tools/three-entry.js        entry for rebuilding it: npm run vendor:three
 tests/smoke3d.js  headless 3D smoke test (node tests/smoke3d.js)
+sounds/           optional recorded sound effects for the 3D mode (see its README)
 ```
 
 ## Testing

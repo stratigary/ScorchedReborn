@@ -120,6 +120,7 @@ class SpatialAudio3D {
     }
     this._makeBuffers();
     this._setReverb('hills');
+    if (this.auto && typeof SoundBank3D !== 'undefined') SoundBank3D.decode(ctx);
   }
 
   _live() {
@@ -358,18 +359,27 @@ class SpatialAudio3D {
   explosion(x, y, z, size = 0.5, opt = {}) {
     const kind = opt.kind || (opt.nuclear ? 'nuke' : 'he');
     size = Utils.clamp(size, 0.05, 1.3);
-    const v = this._voice(x, y, z, { ref: 70 + size * 260, life: 2 + size * 5 });
+    const smp = this._sampleFor(kind, size);
+    const v = this._voice(x, y, z, { ref: 70 + size * 260, life: Math.max(2 + size * 5, smp ? smp.buf.duration / smp.rate + 0.3 : 0) });
     if (!v) return;
     const n = v.near, far = 1 - n;
-    // supersonic crack: mostly an up-close thing
-    this._nz(v, { dur: 0.05 + size * 0.06, type: 'highpass', f0: 1800, g: (0.35 + size * 0.5) * (0.25 + n * 0.75), attack: 0.001 });
-    // fireball body sweeping down
-    this._nz(v, { dur: 0.45 + size * 1.2, type: 'bandpass', f0: 1400 - size * 700, f1: 90, q: 0.55, g: 0.8 + size * 0.6, attack: 0.003 });
-    // low boom
-    this._nz(v, { buf: 'brown', dur: 0.7 + size * 2.2, type: 'lowpass', f0: 500, f1: 45, q: 0.8, g: 1.0 + size * 0.9, attack: 0.006 });
     // sub thump: low frequencies carry, so it loses less with distance
-    this._osc(v, { f0: 62 + (1 - Math.min(1, size)) * 50, f1: 22, dur: 0.35 + size * 1.2, g: (0.55 + size * 0.6) * (1 + far * 1.6), attack: 0.004 });
-    if (size > 0.35) {
+    const sub = { f0: 62 + (1 - Math.min(1, size)) * 50, f1: 22, dur: 0.35 + size * 1.2, g: (0.55 + size * 0.6) * (1 + far * 1.6), attack: 0.004 };
+    if (smp) {
+      // a recorded blast from sounds/, with a touch of synthesized sub under it
+      this._playSample(v, smp, 0.8 + size * 0.45);
+      sub.g *= 0.4;
+      this._osc(v, sub);
+    } else {
+      // supersonic crack: mostly an up-close thing
+      this._nz(v, { dur: 0.05 + size * 0.06, type: 'highpass', f0: 1800, g: (0.35 + size * 0.5) * (0.25 + n * 0.75), attack: 0.001 });
+      // fireball body sweeping down
+      this._nz(v, { dur: 0.45 + size * 1.2, type: 'bandpass', f0: 1400 - size * 700, f1: 90, q: 0.55, g: 0.8 + size * 0.6, attack: 0.003 });
+      // low boom
+      this._nz(v, { buf: 'brown', dur: 0.7 + size * 2.2, type: 'lowpass', f0: 500, f1: 45, q: 0.8, g: 1.0 + size * 0.9, attack: 0.006 });
+      this._osc(v, sub);
+    }
+    if (size > 0.35 && !smp) {
       // rolling thunder echoing back off the landscape
       const k = 2 + Math.round(size * 4);
       for (let i = 0; i < k; i++) {
@@ -389,7 +399,7 @@ class SpatialAudio3D {
         });
       }
     }
-    if (kind === 'nuke' || kind === 'neutron') {
+    if ((kind === 'nuke' || kind === 'neutron') && !(smp && smp.slot === 'nuke')) {
       this._nz(v, { buf: 'brown', dur: 5 + size * 2, type: 'lowpass', f0: 320, f1: 30, g: 1.3, attack: 0.35 });
       this._nz(v, { dur: 4, type: 'bandpass', f0: 650, f1: 110, q: 0.4, g: 0.55, attack: 0.5 });
     }
@@ -397,12 +407,46 @@ class SpatialAudio3D {
       this._osc(v, { f0: 70, f1: 20, dur: 3.6, g: 0.6 });
       this._nz(v, { dur: 3.4, type: 'bandpass', f0: 2600, f1: 700, q: 3, g: 0.3 });
     }
-    if (kind === 'napalm') this._nz(v, { dur: 1.6, type: 'bandpass', f0: 280, f1: 1800, q: 0.8, g: 0.7, attack: 0.22 });
+    if (kind === 'napalm' && !smp) this._nz(v, { dur: 1.6, type: 'bandpass', f0: 280, f1: 1800, q: 0.8, g: 0.7, attack: 0.22 });
     if (kind === 'quake') {
       this._nz(v, { buf: 'brown', dur: 2.6, type: 'lowpass', f0: 160, f1: 60, g: 1.3, attack: 0.15 });
       for (let i = 0; i < 10; i++) this._nz(v, { at: Math.random() * 1.6, dur: 0.05, type: 'bandpass', f0: 700 + Math.random() * 900, q: 3, g: 0.25 });
     }
     this._impactFeel(v, size);
+  }
+
+  /** A recorded explosion from sounds/ for this blast, pitched to fit its size. */
+  _sampleFor(kind, size) {
+    if (typeof SoundBank3D === 'undefined' || SoundBank3D.status !== 'ready' || kind === 'quake') return null;
+    let order;
+    if (kind === 'nuke' || kind === 'neutron') order = ['nuke', 'explosion-large', 'explosion'];
+    else if (size < 0.3) order = ['explosion-small', 'explosion', 'explosion-medium', 'explosion-large'];
+    else if (size < 0.75) order = ['explosion-medium', 'explosion', 'explosion-large', 'explosion-small'];
+    else order = ['explosion-large', 'explosion', 'explosion-medium'];
+    const s = SoundBank3D.find(order);
+    if (!s) return null;
+    // a file from a neighbouring slot (or the any-size one) plays higher or lower to fit
+    const made = { 'explosion-small': 0.2, 'explosion-medium': 0.5, 'explosion-large': 0.9, nuke: 1.2 }[s.slot];
+    s.rate = Utils.clamp(1 + ((made === undefined ? 0.55 : made) - size) * 0.35, 0.75, 1.3) * (0.95 + Math.random() * 0.1);
+    return s;
+  }
+
+  _playSample(v, s, g) {
+    const c = this.ctx, src = c.createBufferSource();
+    src.buffer = s.buf;
+    src.playbackRate.value = (s.rate || 1) * v.r;
+    const gn = c.createGain();
+    gn.gain.value = s.gain * g;
+    src.connect(gn);
+    gn.connect(v.input);
+    src.start(v.t0);
+  }
+
+  _sample(slots) {
+    if (typeof SoundBank3D === 'undefined' || SoundBank3D.status !== 'ready') return null;
+    const s = SoundBank3D.find(slots);
+    if (s) s.rate = 0.95 + Math.random() * 0.1;
+    return s;
   }
 
   /** Big blasts close by duck the mix, quieten the birds and can stun the ears. */
@@ -439,7 +483,8 @@ class SpatialAudio3D {
 
   /** Cannon report at the muzzle. kind: 'cannon' | 'rail' | 'rod' (sonic crack from orbit). */
   launch(x, y, z, size = 0.5, kind = 'cannon') {
-    const v = this._voice(x, y, z, { ref: 60 + size * 140, life: 2.4 });
+    const smp = kind === 'rod' ? null : this._sample(['cannon']);
+    const v = this._voice(x, y, z, { ref: 60 + size * 140, life: Math.max(2.4, smp ? smp.buf.duration / smp.rate + 0.3 : 0) });
     if (!v) return;
     v.input.gain.value = 1.6;
     if (kind === 'rod') {
@@ -448,10 +493,13 @@ class SpatialAudio3D {
       this._nz(v, { dur: 0.9, type: 'bandpass', f0: 4000, f1: 600, q: 1.5, g: 0.3 });
       return;
     }
-    this._nz(v, { dur: 0.06, type: 'highpass', f0: 2200, g: 0.55 + size * 0.3, attack: 0.001 });
-    this._nz(v, { dur: 0.32 + size * 0.2, type: 'bandpass', f0: 950, f1: 150, q: 0.7, g: 0.75 });
-    this._nz(v, { buf: 'brown', dur: 0.55 + size * 0.5, type: 'lowpass', f0: 320, f1: 50, g: 0.9 + size * 0.4 });
-    this._osc(v, { f0: 95, f1: 34, dur: 0.3 + size * 0.2, g: 0.55 + size * 0.3 });
+    if (smp) this._playSample(v, smp, 0.42 + size * 0.25);
+    else {
+      this._nz(v, { dur: 0.06, type: 'highpass', f0: 2200, g: 0.55 + size * 0.3, attack: 0.001 });
+      this._nz(v, { dur: 0.32 + size * 0.2, type: 'bandpass', f0: 950, f1: 150, q: 0.7, g: 0.75 });
+      this._nz(v, { buf: 'brown', dur: 0.55 + size * 0.5, type: 'lowpass', f0: 320, f1: 50, g: 0.9 + size * 0.4 });
+      this._osc(v, { f0: 95, f1: 34, dur: 0.3 + size * 0.2, g: 0.55 + size * 0.3 });
+    }
     if (kind === 'rail') {
       this._osc(v, { type: 'sawtooth', f0: 2400, f1: 300, dur: 0.5, g: 0.12, filter: { type: 'bandpass', f: 1800, q: 2 } });
       this._nz(v, { dur: 0.5, type: 'bandpass', f0: 6000, f1: 1500, q: 2, g: 0.2 });
@@ -535,6 +583,12 @@ class SpatialAudio3D {
     }
     if (surround === 'desert' || surround === 'grid') { this.dirt(x, y, z, size); return; }
     const thick = surround === 'sludge' ? 0.55 : 1;
+    const smp = this._sample(['splash']);
+    if (smp) {
+      smp.rate *= thick === 1 ? 1 : 0.8;
+      this._playSample(v, smp, 0.6 + size * 0.4);
+      return;
+    }
     this._nz(v, { dur: 0.25 + size * 0.4, type: 'bandpass', f0: 1100 * thick, f1: 250, q: 0.6, g: 0.9, attack: 0.003 });
     this._nz(v, { buf: 'brown', dur: 0.6 + size * 0.6, type: 'lowpass', f0: 500 * thick, f1: 70, g: 0.8 });
     this._osc(v, { f0: 160 * thick, f1: 60, dur: 0.18, g: 0.35 });
@@ -599,6 +653,14 @@ class SpatialAudio3D {
 
   /** A tank brewing up: the blast, the turret clanging away, ammo cooking off. */
   tankDeath(x, y, z) {
+    const smp = this._sample(['tank-destroyed']);
+    if (smp) {
+      const sv = this._voice(x, y, z, { ref: 260, life: smp.buf.duration / smp.rate + 0.3 });
+      if (!sv) return;
+      this._playSample(sv, smp, 1.1);
+      this._impactFeel(sv, 0.75);
+      return;
+    }
     this.explosion(x, y, z, 0.75);
     const v = this._voice(x, y, z, { ref: 120, life: 4 });
     if (!v) return;
