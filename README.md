@@ -94,8 +94,9 @@ hops, the MIRV split, homing lock-on, orbital strikes and rods being called
 in, the singularity opening) and impact. Shells whistle as they rise and fall,
 the roller rumbles with its speed, and an air-raid siren sounds while a nuke is
 in the air, cut off right before it lands. Blasts arrive after their flash: up
-to about a third of a second from across the map. Its optional `.mp3` samples
-go in [`audio/`](audio/README.md).
+to about a third of a second from across the map. In the kill cam and replays
+they slow down, drop in pitch and muffle along with everything else. Its
+optional `.mp3` samples go in [`audio/`](audio/README.md).
 
 Every sound is synthesized, but you can also drop your own recordings into
 [`sounds/`](sounds/README.md) for the rest of the mix: `tank-destroyed…` and
