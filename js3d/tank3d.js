@@ -29,6 +29,14 @@ class Tank3D extends Tank {
   /** Centre of the hull hit-sphere. */
   get cy() { return this.y + 8 * this.scale; }
 
+  /** EMP'd: hit (shorted) or living through the shorted turn. Magnetic fields are down meanwhile. */
+  get empd() { return !!(this.shorted || this.shortedTurn); }
+
+  activateShield() {
+    if (this.shortedTurn) return false;   // the EMP fried the projector for this turn
+    return super.activateShield();
+  }
+
   shieldRadius() {
     if (!this.shield) return 0;
     return (26 + 16 * this.shield.hp / this.shield.max) * this.scale;
@@ -90,7 +98,7 @@ class Tank3D extends Tank {
 
   /** Drive along the hull heading (dir +1 forward, -1 reverse). */
   drive(dir, dt, terrain) {
-    if (!this.alive || this.falling || this.buried || this.fuel <= 0) return false;
+    if (!this.alive || this.falling || this.buried || this.fuel <= 0 || this.shortedTurn) return false;
     const step = dir * TANK3D_SPEED * dt;
     const m = 24;
     const nx = Utils.clamp(this.x + Math.cos(this.heading) * step, m, MAP3D - m);
@@ -113,7 +121,7 @@ class Tank3D extends Tank {
 
   /** Rotate the hull in place (free — tracks only burn fuel moving). */
   turn(dir, dt) {
-    if (!this.alive || this.falling || this.buried) return;
+    if (!this.alive || this.falling || this.buried || this.shortedTurn) return;
     this.heading += dir * TANK3D_TURN * dt;
     if (this.heading > Math.PI) this.heading -= TAU;
     if (this.heading < -Math.PI) this.heading += TAU;

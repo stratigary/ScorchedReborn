@@ -564,6 +564,31 @@ class SpatialAudio3D {
     this._nz(v, { dur: 0.5, type: 'highpass', f0: 3000, g: 0.2 });
   }
 
+  /** EMP burst: a capacitor-dump crack, a falling zap and a field of crackle, no boom. */
+  emp(x, y, z) {
+    const v = this._voice(x, y, z, { ref: 180, life: 2.2 });
+    if (!v) return;
+    this._osc(v, { type: 'square', f0: 2600, f1: 70, dur: 0.55, g: 0.12, filter: { type: 'lowpass', f: 5000 } });
+    this._osc(v, { type: 'sawtooth', f0: 900, f1: 40, dur: 0.7, g: 0.08 });
+    this._osc(v, { f0: 62, f1: 38, dur: 0.6, g: 0.45, attack: 0.01 });
+    this._nz(v, { dur: 0.08, type: 'highpass', f0: 2500, g: 0.6, attack: 0.001 });
+    this._nz(v, { buf: 'crackle', dur: 1.4, type: 'bandpass', f0: 3200, f1: 1400, q: 0.9, g: 1.1, attack: 0.02 });
+    this._osc(v, { f0: 7200, f1: 12500, dur: 0.35, g: 0.025, at: 0.05 });
+    this._birdQuiet = Math.max(this._birdQuiet, 8);
+  }
+
+  /** One tank's electronics frying (and its shield popping, if it had one). */
+  zap(x, y, z, shield = false) {
+    const v = this._voice(x, y, z, { ref: 90, life: 1.2 });
+    if (!v) return;
+    this._nz(v, { buf: 'crackle', dur: 0.7, type: 'bandpass', f0: 4200, f1: 2000, q: 1.2, g: 0.9, at: 0.04 });
+    this._osc(v, { type: 'square', f0: 1400, f1: 220, dur: 0.18, g: 0.06, at: 0.04 });
+    if (shield) {
+      this._osc(v, { f0: 880, f1: 120, dur: 0.45, g: 0.18, at: 0.02 });
+      this._nz(v, { dur: 0.35, type: 'bandpass', f0: 1800, f1: 400, q: 2, g: 0.35, at: 0.02 });
+    }
+  }
+
   /** Orbital MASER locking on: charge whine above the target. */
   maser(x, y, z) {
     const v = this._voice(x, y + 260, z, { ref: 260, life: 1.6, delay: false });

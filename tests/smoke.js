@@ -344,6 +344,9 @@ vm.runInContext(`
   });
   if (gwc.wind !== 0) throw new Error('calm weather did not force wind to 0');
 
+  // 3D-only weapons (the EMP) never reach the classic game's catalog
+  if (WEAPONS.some(w => w.id === 'emp') || ItemCatalog.byId.emp) throw new Error('EMP leaked into the 2D catalog');
+
   // a parachute is packed away on landing (it sinks less than the ground tolerance per tick)
   for (let k = 0; k < 20; k++) {
     const ter = new Terrain(7);

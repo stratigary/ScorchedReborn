@@ -839,7 +839,7 @@ class Renderer3D {
         v.shield.material.uniforms.time.value = this.time;
         v.shield.material.uniforms.hit.value = v.hitFlash;
       } else v.shield.visible = false;
-      v.mag.visible = alive && t.hasUpgrade('magshield');
+      v.mag.visible = alive && t.hasUpgrade('magshield') && !t.empd;
       if (v.mag.visible) {
         v.mag.position.y = 10;
         v.mag.children[0].rotation.z = this.time * 0.6;
@@ -847,6 +847,15 @@ class Renderer3D {
         v.mag.children[0].material.opacity = 0.22 + 0.08 * Math.sin(this.time * 3);
       }
       v.chute.visible = t.chuteActive;
+      // EMP'd: arcs keep crawling over the hull until the shorted turn is over
+      if (alive && t.empd && Math.random() < dt * 14) {
+        const a = Math.random() * TAU, rr = 14 * t.scale;
+        const px = t.x + Math.cos(a) * rr, py = t.y + Utils.rand(4, 18) * t.scale, pz = t.z + Math.sin(a) * rr;
+        for (let i = 0; i < 8; i++) {
+          FX3D.spawn({ x: px, y: py, z: pz, vx: Utils.rand(-80, 80), vy: Utils.rand(-20, 100), vz: Utils.rand(-80, 80),
+            life: Utils.rand(0.1, 0.28), size: Utils.rand(2.2, 4), grav: 0, kind: 'spark', color: Utils.choice(['#ffffff', '#9fe8ff', '#8fb0ff']) });
+        }
+      }
       // damaged tanks smoke
       if (alive && t.health < 45) {
         v.smokeAcc += dt * (1 - t.health / 45) * 6;
@@ -1490,7 +1499,7 @@ class Renderer3D {
       this.ghost.rotation.z = this.time;
     }
     const basic = t.hasUpgrade('targetcomp'), rtc = t.hasUpgrade('reticle'), wx = t.hasUpgrade('weather');
-    if (!basic && !rtc && !wx) return;
+    if (t.shortedTurn || (!basic && !rtc && !wx)) return;   // an EMP fried the targeting computer
     const def = ItemCatalog.weapon(t.selectedWeapon);
     const path = g.simulatePath(t, t.azimuth, t.angle, t.power, wx, def, basic ? 520 : 300, true);
     if (basic || wx) {

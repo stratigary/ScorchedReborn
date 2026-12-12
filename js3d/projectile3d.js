@@ -1,4 +1,25 @@
 'use strict';
+
+/* ===== 3D-only weapons =====
+ * Registered from here, not js/items.js, so the classic 2D game (which shares
+ * the catalog) never offers a weapon it can't fire.
+ */
+const EMP_DEF3D = {
+  id: 'emp', name: 'EMP Shell', price: 3500, level: 2, qty: 2, special: 'emp',
+  dmg: 0, radius: 130, bubble: 'emp',
+  desc: 'No blast. Knocks out shields and fries every tank nearby: no driving, shields or targeting on their next turn.',
+};
+if (!ItemCatalog.byId.emp) {
+  const at = WEAPONS.findIndex(w => w.price > EMP_DEF3D.price);
+  WEAPONS.splice(at < 0 ? WEAPONS.length : at, 0, EMP_DEF3D);
+  ItemCatalog.byId.emp = EMP_DEF3D;
+}
+if (typeof SAYINGS !== 'undefined' && !SAYINGS.fire.emp) {
+  SAYINGS.fire.emp = [
+    'Lights out.', 'Have you tried turning it off and on again?', 'Your warranty is now void.',
+    'Bzzzt.', 'Hope you saved your work.', 'Unplugging you.', 'Shields? What shields?',
+  ];
+}
 /* ===== 3D projectiles & lingering hazards =====
  * Shell3D drives every ballistic weapon from its catalog def, in full 3D:
  * gravity pulls -y, wind pushes in the x/z plane. Hazards (napalm, vortex,
@@ -66,7 +87,7 @@ class Shell3D {
 
       // magnetic shields deflect enemy shells (never the owner's own)
       for (const t of g.tanks) {
-        if (!t.alive || t === this.owner || !t.hasUpgrade('magshield')) continue;
+        if (!t.alive || t === this.owner || !t.hasUpgrade('magshield') || t.empd) continue;   // an EMP'd field is down
         const dx = this.x - t.x, dy = this.y - (t.y + 10), dz = this.z - t.z;
         const d = V3.len(dx, dy, dz);
         if (d < 150 && d > 1) {
@@ -215,6 +236,7 @@ class Shell3D {
         break;
       case 'singularity': g.spawnVortex(this.x, this.y + 22, this.z, this.def, this.owner); break;
       case 'neutron': g.applyNeutron(this.x, this.y, this.z, this.def, this.owner); break;
+      case 'emp': g.applyEmp(this.x, this.y, this.z, this.def, this.owner); break;
       case 'kinetic':
         g.scheduleKineticRods(this.x, this.z, this.def, this.owner);
         g.applyExplosion(this.x, this.y, this.z, { dmg: 12, radius: 14 }, this.owner, { silent: WeaponSFX3D.available });
@@ -230,6 +252,7 @@ class Shell3D {
     const g = this.game;
     if (!this.isSub && this.owner) this.owner.lastImpact = { x: this.x, y: this.y, z: this.z };
     if (this.def.special === 'neutron') g.applyNeutron(this.x, this.y, this.z, this.def, this.owner);
+    else if (this.def.special === 'emp') g.applyEmp(this.x, this.y, this.z, this.def, this.owner);
     else {
       const def = this.def.radius ? this.def : Object.assign({}, this.def, { radius: 24, dmg: this.def.dmg || 20 });
       g.applyExplosion(this.x, this.y, this.z, def, this.owner, { isSub: this.isSub });
@@ -273,7 +296,7 @@ class Shell3D {
     const fr = 1 - 0.55 * dt;
     this.rvx *= fr; this.rvz *= fr;
     for (const t of g.tanks) {
-      if (!t.alive || t === this.owner || !t.hasUpgrade('magshield')) continue;
+      if (!t.alive || t === this.owner || !t.hasUpgrade('magshield') || t.empd) continue;
       const dx = this.x - t.x, dz = this.z - t.z;
       const d = Math.hypot(dx, dz);
       if (d < 100 && d > 0.5) {

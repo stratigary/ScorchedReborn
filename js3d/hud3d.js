@@ -252,11 +252,17 @@ class HUD3D {
     bar('PWR', px, py + 54, 150, t.power / 100, '#7fd4ff', `${Math.round(t.power)}`);
 
     ctx.fillStyle = '#9fb4d8';
-    ctx.fillText(`ELEV ${t.angle.toFixed(1)}°`, px, py + 82);
-    ctx.fillText(`BRG ${t.azimuth.toFixed(1)}°`, px + 118, py + 82);
+    // shorted by an EMP: the readouts flicker and drift
+    const fried = t.shortedTurn && !t.isBot;
+    const jit = (k) => fried ? Math.sin(g.time * 13 + k) * 4 + Math.sin(g.time * 31 + k * 2) * 2.5 : 0;
+    ctx.fillText(`ELEV ${(t.angle + jit(1)).toFixed(1)}°`, px, py + 82);
+    ctx.fillText(`BRG ${V3.wrapDeg(t.azimuth + jit(2)).toFixed(1)}°`, px + 118, py + 82);
     // nearest enemy range-finder (distance only — aiming is still your job)
     const enemies = g.tanks.filter(o => o.alive && o !== t);
-    if (enemies.length) {
+    if (fried) {
+      ctx.fillStyle = '#c8a8ff';
+      ctx.fillText('RNG ---', px + 236, py + 82);
+    } else if (enemies.length) {
       enemies.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
       const e = enemies[0];
       ctx.fillStyle = '#c8a8ff';
@@ -294,13 +300,14 @@ class HUD3D {
     ctx.fillText(`ROUND ${g.round}/${g.totalRounds}`, rx + 4, ry + 11);
     ctx.fillStyle = '#9fb4d8';
     ctx.fillText(g.theme.name, rx + 112, ry + 11);
-    this._drawWindCompass(ctx, rx + 34, ry + 52);
-    const ratio = g.windSpeed / Math.max(1, g.theme.windMax);
-    ctx.fillStyle = ratio < 0.34 ? '#46d846' : ratio < 0.67 ? '#ffd54f' : '#ff5252';
-    ctx.fillText(`WIND ${g.windSpeed.toFixed(1)}`, rx + 76, ry + 40);
+    const W = this._shownWind();
+    this._drawWindCompass(ctx, rx + 34, ry + 52, W);
+    const ratio = W.speed / Math.max(1, g.theme.windMax);
+    ctx.fillStyle = W.glitch ? '#9fe8ff' : ratio < 0.34 ? '#46d846' : ratio < 0.67 ? '#ffd54f' : '#ff5252';
+    ctx.fillText(W.glitch ? 'WIND ERR' : `WIND ${W.speed.toFixed(1)}`, rx + 76, ry + 40);
     ctx.fillStyle = '#9fb4d8';
-    const wb = g.windSpeed > 0 ? V3.bearing(0, 0, g.wind.x, g.wind.z) : 0;
-    ctx.fillText(g.windSpeed > 0 ? `toward ${wb.toFixed(0)}°` : 'calm', rx + 76, ry + 58);
+    const wb = W.speed > 0 ? V3.bearing(0, 0, W.x, W.z) : 0;
+    ctx.fillText(W.glitch ? 'SENSOR FAULT' : W.speed > 0 ? `toward ${wb.toFixed(0)}°` : 'calm', rx + 76, ry + 58);
     if (g.settings.weather === 'wtf') { ctx.fillStyle = '#ff7ad9'; ctx.fillText('GUSTY!', rx + 176, ry + 40); }
     g.tanks.forEach((tk, i) => {
       const yy = ry + 96 + i * 16;
@@ -319,11 +326,36 @@ class HUD3D {
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.fillText(`${t.name}'s turn`, 800, 30);
     }
+    if (t.shortedTurn && t.alive && (g.phase === 'aim' || g.phase === 'delay')) {
+      ctx.textAlign = 'center';
+      const msg = '\u26a1 EMP: SYSTEMS SHORTED \u2014 no driving, no shield, no targeting this turn';
+      ctx.font = 'bold 14px "Lucida Console", Monaco, monospace';
+      const mw = ctx.measureText(msg).width + 28;
+      ctx.fillStyle = 'rgba(6,14,30,0.78)';
+      ctx.fillRect(800 - mw / 2, 38, mw, 24);
+      ctx.strokeStyle = 'rgba(127,200,255,0.55)';
+      ctx.strokeRect(800 - mw / 2 + 0.5, 38.5, mw - 1, 23);
+      ctx.fillStyle = `rgba(170,236,255,${(0.7 + 0.3 * Math.abs(Math.sin(g.time * 7))).toFixed(2)})`;
+      ctx.fillText(msg, 800, 55);
+    }
     ctx.restore();
   }
 
+  /**
+   * The wind as the active tank's instruments report it: the truth, or after
+   * an EMP a confident wrong reading that now and then drops out entirely.
+   */
+  _shownWind() {
+    const g = this.game, t = g.activeTank;
+    if (t && t.shortedTurn && !t.isBot && t.fakeWind) {
+      const w = t.fakeWind;
+      return { x: w.x, z: w.z, speed: Math.hypot(w.x, w.z), glitch: (g.time * 1.7) % 1 < 0.14 };
+    }
+    return { x: g.wind.x, z: g.wind.z, speed: g.windSpeed, glitch: false };
+  }
+
   /** Wind arrow drawn relative to the camera's view direction. */
-  _drawWindCompass(ctx, cx, cy) {
+  _drawWindCompass(ctx, cx, cy, W = this._shownWind()) {
     const g = this.game;
     const cam = this.r.camera;
     const fwd = new THREE.Vector3();
@@ -338,9 +370,9 @@ class HUD3D {
     ctx.font = '9px "Lucida Console", Monaco, monospace';
     ctx.textAlign = 'center';
     ctx.fillText('VIEW', 0, -27);
-    const ws = g.windSpeed;
+    const ws = W.glitch ? 0 : W.speed;
     if (ws > 0) {
-      const wa = Math.atan2(g.wind.z, g.wind.x) - camYaw; // 0 = blowing away from camera
+      const wa = Math.atan2(W.z, W.x) - camYaw; // 0 = blowing away from camera
       const ratio = Utils.clamp(ws / Math.max(1, g.theme.windMax), 0, 1.5);
       const len = 8 + 14 * Math.min(1, ratio);
       // the arrow is drawn pointing up (= away from the camera); a positive

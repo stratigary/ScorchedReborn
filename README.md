@@ -35,7 +35,14 @@ battlefield: a 1536×1536 deformable heightfield with spherical craters,
 dirt mounds, fissures and landslides; aiming in bearing *and* elevation; a 2D
 wind vector that pushes shells sideways; and all 18 weapons rebuilt in 3D
 (MIRV fans, vortex pulls, orbital MASER and rod strikes, mushroom clouds,
-the map-wide neutron pulse). It reuses the 2D game's items, shop, XP, sayings,
+the map-wide neutron pulse), plus one only the 3D mode has: the **EMP Shell**
+($3,500, level 2). It does no damage and digs no crater, but every tank within
+130 units (yours too, if you're that close) loses its shield, its magnetic
+field goes dead, and its next turn is *shorted*: no driving, no shield, no
+trajectory preview or reticle, the bearing and elevation readouts drift, the
+range-finder blanks and the wind readout shows a confident wrong value. Shorted
+bots aim three times worse; serious bots buy EMPs and use them on enemies
+hiding behind shields. It reuses the 2D game's items, shop, XP, sayings,
 audio and AI profiles; the bots search bearing, elevation and power and correct
 for crosswind. Saves are kept separate from the 2D game's.
 

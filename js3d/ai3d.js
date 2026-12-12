@@ -24,8 +24,9 @@ class AIController3D {
     const t = this.tank;
     if (!t.shield && t.ammo('shield') > 0 && Math.random() < this.profile.shieldChance) t.activateShield();
     this._pickWeapon();
+    this._considerEmp(game);
 
-    if (t.type !== 'novice' && t.fuel > 0 && !t.buried && !t.falling) {
+    if (t.type !== 'novice' && !t.shortedTurn && t.fuel > 0 && !t.buried && !t.falling) {
       const cur = this._evaluatePosition(game, t.x, t.z);
       const maxDist = t.fuel / t.fuelPerUnit;
       let best = { x: t.x, z: t.z, score: cur };
@@ -122,6 +123,15 @@ class AIController3D {
 
   /* ---------- weapon selection (mirrors the classic bots) ---------- */
 
+  /** EMP the enemy hiding behind a shield or magnetic field (when it's far enough not to fry ourselves). */
+  _considerEmp(game) {
+    const t = this.tank;
+    if (t.ammo('emp') <= 0 || t.buried) return;
+    const guarded = game.tanks.filter(o => o.alive && o !== t && (o.shield || o.hasUpgrade('magshield')) && !o.empd &&
+      V3.dist2D(t.x, t.z, o.x, o.z) > EMP_DEF3D.radius + 60);
+    if (guarded.length && Math.random() < 0.55) t.selectedWeapon = 'emp';
+  }
+
   _pickWeapon() {
     const t = this.tank;
     let owned = t.ownedWeapons();
@@ -155,7 +165,12 @@ class AIController3D {
     const enemies = game.tanks.filter(o => o.alive && o !== t);
     if (!enemies.length) { this.targetAz = t.azimuth; this.targetEl = 45; this.targetPower = 50; return; }
     let target;
-    if (t.type === 'novice') target = Utils.choice(enemies);
+    const emp = t.selectedWeapon === 'emp';
+    const guarded = emp ? enemies.filter(o => o.shield || o.hasUpgrade('magshield')) : [];
+    if (guarded.length) {
+      guarded.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
+      target = guarded[0];
+    } else if (t.type === 'novice') target = Utils.choice(enemies);
     else {
       enemies.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
       target = enemies[0];
@@ -172,7 +187,7 @@ class AIController3D {
       pw = Utils.clamp(pw, 10, 100);
       const hit = game.simulateShot(t, az, el, pw, useWind, def);
       if (!hit) return 1e9;
-      if (V3.dist(hit.x, hit.y, hit.z, t.x, t.y, t.z) < 55) return 1e9;
+      if (V3.dist(hit.x, hit.y, hit.z, t.x, t.y, t.z) < (emp ? EMP_DEF3D.radius + 40 : 55)) return 1e9;
       const err = V3.dist(hit.x, hit.y, hit.z, tx, ty, tz);
       if (err < best.err) best = { err, az: V3.wrapDeg(az), el, pw, hit };
       return err;
@@ -226,9 +241,11 @@ class AIController3D {
     }
 
     // azimuth error scales lateral misses with range, so it's kept tighter
-    az += Utils.rand(-p.errAngle, p.errAngle) * 0.35;
-    el += Utils.rand(-p.errAngle, p.errAngle) * 0.6;
-    pw += Utils.rand(-p.errPower, p.errPower);
+    // shorted by an EMP: aiming by eye, three times the error
+    const fried = t.shortedTurn ? 3 : 1;
+    az += Utils.rand(-p.errAngle, p.errAngle) * 0.35 * fried;
+    el += Utils.rand(-p.errAngle, p.errAngle) * 0.6 * fried;
+    pw += Utils.rand(-p.errPower, p.errPower) * fried;
     this.targetAz = V3.wrapDeg(az);
     this.targetEl = Utils.clamp(el, 1, 89);
     this.targetPower = Utils.clamp(pw, 10, 100);

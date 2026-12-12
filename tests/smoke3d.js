@@ -191,6 +191,35 @@ vm.runInContext(`
     assert(t.ammo('parachute') === 1, 'parachute not used up: ' + t.ammo('parachute'));
   }
 
+  /* --- EMP: no damage or crater; shields and mag fields down; the victim's next turn is shorted --- */
+  {
+    const g = flatGame([{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }, { name: 'C', type: 'human' }]);
+    const [A, B, C] = g.tanks;
+    A.x = 300; A.z = 700; B.x = 700; B.z = 700; C.x = 1200; C.z = 700;
+    for (const t of g.tanks) { t.y = g.terrain.heightAt(t.x, t.z); t.fuel = 100; t.inventory.shield = 2; }
+    B.shield = { hp: 80, max: 100 }; B.upgrades.magshield = true; C.shield = { hp: 100, max: 100 };
+    const def = ItemCatalog.byId.emp;
+    assert(def && def.special === 'emp' && WEAPONS.includes(def), 'EMP not in the 3D catalog');
+    const h0 = g.terrain.heightAt(B.x, B.z);
+    g.applyEmp(B.x, B.y + 2, B.z, def, A);
+    assert(!B.shield && B.shorted && B.empd && B.health === 100, 'EMP did not short B cleanly');
+    assert(C.shield && !C.shorted && !A.shorted, 'EMP reached tanks out of range');
+    assert(Math.abs(g.terrain.heightAt(B.x, B.z) - h0) < 1e-6, 'EMP dug a crater');
+    // B's next turn is the shorted one
+    g.phase = 'aim'; g.turnIdx = 0; g.nextTurn();
+    assert(g.activeTank === B && B.shortedTurn && !B.shorted && B.fakeWind, 'B not shorted on its turn');
+    const bx = B.x;
+    assert(!B.drive(1, 0.5, g.terrain) && B.x === bx && !B.activateShield(), 'shorted B could drive or raise a shield');
+    g.nextTurn();
+    assert(g.activeTank === C && !B.shortedTurn && !B.empd, 'short outlived its turn');
+    g.nextTurn(); g.nextTurn();
+    assert(g.activeTank === B && B.activateShield() && B.drive(1, 0.2, g.terrain), 'B still fried a turn later');
+    // an EMP landing outside the arena is still an EMP, not a blast
+    const p = new Shell3D(def, -60, 150, 700, -10, -10, 0, A, g);
+    p._impactOutside();
+    assert(p.dead, 'outside EMP not resolved');
+  }
+
   /* --- dirt buries, not lifts --- */
   {
     const g5 = flatGame([{ name: 'D1', type: 'human' }, { name: 'D2', type: 'human' }]);
@@ -320,6 +349,7 @@ vm.runInContext(`
     const g = flatGame([{ name: 'Dr', type: 'human' }, { name: 'X', type: 'human' }]);
     const d = g.tanks[0];
     d.x = 700; d.z = 700; d.heading = 0; d.fuel = 100;
+    g.terrain.scenery.length = 0;   // a random rock in the way would stop the tank
     g.turnIdx = 0; g.phase = 'aim';
     for (let i = 0; i < 60; i++) g.drive(1, dt);
     assert(d.x > 740 && Math.abs(d.z - 700) < 0.5, 'drive forward failed: ' + d.x);
@@ -533,7 +563,7 @@ vm.runInContext(`
     const missing = [];
     for (const w of WEAPONS) {
       const key = WeaponSFX3D.keyFor(w);
-      assert(key, 'no sfx.js key for ' + w.id);
+      if (!key) { assert(w.id === 'emp', 'no sfx.js key for ' + w.id); continue; }   // 3D-only weapons use Audio3D
       s.alive = true; s.health = 100; v.alive = true; v.health = 100;
       s.inventory[w.id] = 5; s.selectedWeapon = w.id;
       g.phase = 'aim'; g.turnIdx = 0; g.awaitingConfirm = false;

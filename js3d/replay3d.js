@@ -21,7 +21,7 @@ const Replay3D = {
     'smokePuff', 'splash', 'addBubble', 'addShake', 'flash', 'nukeDim', 'sceneryDebris', 'waterSplash'],
   AUDIO_CALLS: ['explosion', 'launch', 'bounce', 'laser', 'maserCharge', 'click', '_tone', '_noise', 'shieldOn'],
   WEAPON_CALLS: ['launch', 'special', 'impact'],
-  SPATIAL_CALLS: ['explosion', 'launch', 'bounce', 'pop', 'laser', 'maser', 'vortex', 'dirt', 'splash', 'scenery', 'tankDeath', 'shieldUp'],
+  SPATIAL_CALLS: ['explosion', 'launch', 'bounce', 'pop', 'laser', 'maser', 'vortex', 'dirt', 'splash', 'scenery', 'tankDeath', 'shieldUp', 'emp', 'zap'],
 
   /** Wrap the effect & sound entry points once so sim-side calls get logged. */
   install() {

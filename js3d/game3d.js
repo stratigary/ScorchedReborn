@@ -93,7 +93,7 @@ class Game3D {
     FX3D.reset();
     this._matchStarted = false;
     this.phase = 'shop';
-    for (const t of this.tanks) if (t.isBot) botShop(t, this);
+    for (const t of this.tanks) if (t.isBot) { botShop(t, this); botShopEmp3D(t); }
     if (this.onShop) this.onShop(); else this.nextRound();
   }
 
@@ -146,6 +146,7 @@ class Game3D {
       t.lastShot = null;
       t.health = t.isBoss ? 600 : 100; t.alive = true;
       t.vy = 0; t.falling = false; t.buried = false; t.chuteActive = false;
+      t.shorted = false; t.shortedTurn = false;
       t.azimuth = V3.bearing(t.x, t.z, c, c);
       t.heading = Utils.deg2rad(t.azimuth);
       t.angle = 45;
@@ -216,6 +217,15 @@ class Game3D {
     this.phase = 'aim';
     this.settleTimer = 0;
     const t = this.activeTank;
+    // an EMP hit lasts for the victim's next turn: no driving, shields or targeting
+    for (const o of this.tanks) o.shortedTurn = false;
+    if (t.shorted && t.alive) {
+      t.shorted = false;
+      t.shortedTurn = true;
+      const a = Math.random() * TAU, m = Math.random() * (this.theme.windMax || 10);
+      t.fakeWind = { x: Math.cos(a) * m, z: Math.sin(a) * m };   // what the fried sensors claim
+      FX3D.addBubble(t.x, t.y + 50, t.z, Utils.choice(['Systems down!', 'Everything is beeping!', 'Nothing works!', 'Rebooting...']), 2.6, { follow: t, color: '#9fe8ff' });
+    }
     if (t.isBoss && t.alive) {
       if (!t.shield) t.shield = { hp: 50, max: 300 };
       else { t.shield.max = 300; t.shield.hp = Math.min(300, t.shield.hp + 50); Audio3D.shieldUp(t.x, t.cy, t.z); }
@@ -258,7 +268,7 @@ class Game3D {
     if (this.round >= this.totalRounds) { this.endMatch(); return; }
     WeaponSFX3D.stopAll();
     this.phase = 'shop';
-    for (const t of this.tanks) if (t.isBot) botShop(t, this);
+    for (const t of this.tanks) if (t.isBot) { botShop(t, this); botShopEmp3D(t); }
     SaveSystem.saveMatch(this);
     if (this.onShop) this.onShop();
   }
@@ -416,6 +426,50 @@ class Game3D {
     }
     this._checkDeaths(owner);
     this._event('explosion', { x, y, z, r, nuclear: !!def.nuclear, isSub });
+  }
+
+  /**
+   * EMP: no blast, no crater. Every tank in reach loses its shield, its
+   * magnetic field goes dead and it is shorted for its next turn.
+   */
+  applyEmp(x, y, z, def, owner) {
+    const r = def.radius || 130;
+    Replay3D.noteBlast();
+    FX3D.ring(x, y + 2, z, r, 0.55, '#bfe8ff', true);
+    FX3D.ring(x, y + 18, z, r * 0.55, 0.35, '#ffffff', false);
+    FX3D.light(x, y + 25, z, '#8fd0ff', 9, r * 4, 0.45);
+    FX3D.flash(0.18);
+    FX3D.addShake(3);
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * TAU, s = Utils.rand(180, 520);
+      FX3D.spawn({
+        x, y: y + 6, z, vx: Math.cos(a) * s, vy: Utils.rand(10, 170), vz: Math.sin(a) * s,
+        life: Utils.rand(0.25, 0.7), size: Utils.rand(2.5, 5), grav: 0.3, kind: 'spark',
+        color: Utils.choice(['#ffffff', '#bfe8ff', '#7fb8ff', '#d6c8ff']),
+      });
+    }
+    Audio3D.emp(x, y, z);
+    for (const t of this.tanks) {
+      if (!t.alive) continue;
+      if (V3.dist(x, y, z, t.x, t.cy, t.z) > r + t.radius) continue;
+      const hadShield = !!t.shield;
+      const sr = hadShield ? t.shieldRadius() : 22 * t.scale;
+      t.shield = null;
+      t.shorted = true;
+      FX3D.ring(t.x, t.cy, t.z, sr * 1.3, 0.4, hadShield ? '#9fe8ff' : '#d6c8ff', false);
+      for (let i = 0; i < 24; i++) {
+        const a = Math.random() * TAU, e = Utils.rand(-0.4, 1), s = Utils.rand(60, 220);
+        FX3D.spawn({
+          x: t.x + Math.cos(a) * sr * 0.6, y: t.cy + e * sr * 0.5, z: t.z + Math.sin(a) * sr * 0.6,
+          vx: Math.cos(a) * s, vy: Utils.rand(-40, 120), vz: Math.sin(a) * s,
+          life: Utils.rand(0.2, 0.55), size: Utils.rand(2, 4), grav: 0.2, kind: 'spark', color: Utils.choice(['#e8f7ff', '#59c2ff', '#7fb8ff']),
+        });
+      }
+      Audio3D.zap(t.x, t.cy, t.z, hadShield);
+      FX3D.addBubble(t.x, t.y + 50, t.z, hadShield ? 'Shields down!' : 'Bzzt!', 2.2, { follow: t, color: '#9fe8ff' });
+      if (owner && t !== owner) { owner.score += hadShield ? 20 : 10; this._award(owner, hadShield ? 25 : 12, hadShield ? 400 : 150); }
+    }
+    this._event('explosion', { x, y, z, r: r * 0.35, nuclear: false, isSub: false });
   }
 
   applyNeutron(x, y, z, def, owner) {
@@ -1073,4 +1127,12 @@ class Game3D {
     }
     this.startTurn();
   }
+}
+
+/** Bots that shop seriously sometimes pick up EMP shells (the shared botShop only buys damage). */
+function botShopEmp3D(t) {
+  if (t.type === 'novice' || t.isBoss) return;
+  const it = ItemCatalog.byId.emp;
+  if (!it || t.ammo('emp') >= 2 || (!t.gatesOff && t.level < it.level)) return;
+  if (t.cash >= it.price + 2500 && Math.random() < 0.4) { t.cash -= it.price; t.inventory.emp = (t.inventory.emp || 0) + it.qty; }
 }
