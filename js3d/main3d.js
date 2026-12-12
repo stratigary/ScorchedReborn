@@ -433,7 +433,7 @@
   }
   function updateSlowMoAudio() {
     if (!slowFilter) return;
-    const slow = replay ? 0.5 : game.timeScale;
+    const slow = replay ? 0.5 : game.audioTimeScale;
     const target = slow < 0.95 ? 700 + slow * 2400 : 20000;
     slowFilter.frequency.setTargetAtTime(target, AudioEngine.ctx.currentTime, 0.08);
   }

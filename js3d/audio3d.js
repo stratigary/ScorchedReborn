@@ -461,6 +461,13 @@ class SpatialAudio3D {
     this._impactFeel({ d, ref: 70 + size * 260, t0: this.ctx.currentTime + 0.01 + dl }, size);
   }
 
+  /** Something terrible is coming (a nuke's countdown): the mix holds its breath, the birds fall silent. */
+  brace(hold = 2.5) {
+    if (!this._live()) return;
+    this._duck(0.55, this.ctx.currentTime + 0.05, hold);
+    this._birdQuiet = Math.max(this._birdQuiet, hold + 8);
+  }
+
   /** Big blasts close by duck the mix, quieten the birds and can stun the ears. */
   _impactFeel(v, size) {
     const loud = size * Math.min(1, v.ref / Math.max(1, v.d));
@@ -1191,7 +1198,8 @@ class SpatialAudio3D {
   update(dt, game, replay, camera) {
     if (!this._live() || !game) return;
     if (camera) this.setListener(camera);
-    this.rate = replay ? 0.62 : Utils.clamp(Math.sqrt(game.timeScale || 1), 0.4, 1);
+    const ts = game.audioTimeScale !== undefined ? game.audioTimeScale : game.timeScale;
+    this.rate = replay ? 0.62 : Utils.clamp(Math.sqrt(ts || 1), 0.4, 1);
     if (replay !== this._lastReplay) {
       // tank states jump when a replay starts or ends: don't read that as hits
       this._lastReplay = replay;

@@ -6,6 +6,8 @@
  */
 
 const FIRE_BEAT3D = 0.42;
+// nuclear launch countdown (real seconds): the siren winds up while the world slows and holds its breath
+const NUKE_WINDUP3D = { babynuke: 2.2, tacnuke: 2.6, neutron: 3.0, thermo: 3.4 };
 
 class Game3D {
   constructor() {
@@ -37,7 +39,8 @@ class Game3D {
     this.onGameOver = null;
     this.onConfirm = null;
 
-    this.timeScale = 1;      // < 1 during the kill cam's slow motion
+    this.timeScale = 1;      // < 1 during the kill cam's slow motion and a nuke's countdown
+    this.nukeWindup = null;  // {tank, def, t, dur}: a nuclear launch counting down
     this.killcam = null;     // {victim, killer, weapon, x,y,z, stage: 'pre'|'post', t}
     this._pendingBlasts = []; // chain reactions (toxic barrels) {t, x, y, z}
     this._sceneryVer = -1;
@@ -113,6 +116,7 @@ class Game3D {
     this.hazards = [];
     this._pendingBlasts = [];
     this.killcam = null;
+    this.nukeWindup = null;
     this.timeScale = 1;
     Replay3D.clear();
     FX3D.reset();
@@ -285,16 +289,48 @@ class Game3D {
     this.phase = 'delay';
     this.delayTimer = FIRE_BEAT3D;
     this._pendingShooter = tank;
-    FX3D.addBubble(tank.x, tank.y + 50, tank.z, pickFireSaying(def.bubble), FIRE_BEAT3D + 1.1, { follow: tank });
+    if (def.nuclear) this._beginNukeWindup(tank, def);
+    FX3D.addBubble(tank.x, tank.y + 50, tank.z, pickFireSaying(def.bubble), (this.nukeWindup ? this.nukeWindup.dur * 0.3 : FIRE_BEAT3D) + 1.1, { follow: tank });   // game time: the countdown runs at ~0.3x
   }
+
+  /**
+   * A nuke doesn't just go: the air-raid siren starts wailing, the world
+   * slows to a crawl and holds still for a breath, then the gun fires and the
+   * shell carries the siren up with it.
+   */
+  _beginNukeWindup(tank, def) {
+    const dur = NUKE_WINDUP3D[def.id] || 2.6;
+    this.nukeWindup = { tank, def, t: 0, dur };
+    this.banner = { text: '\u2622 NUCLEAR LAUNCH \u2622', sub: def.name.toUpperCase() + '  \u00b7  ' + tank.name, timer: dur + 0.6, nuke: true };
+    WeaponSFX3D.armSiren(def);
+    Audio3D.brace(dur);
+    this._event('nukeWindup', { tank, def, dur });
+  }
+
+  /** Countdown slow motion: ease down to a crawl, then all but freeze just before launch. */
+  _windupScale(w) {
+    const ss = (a, b, x) => { const u = Utils.clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+    const crawl = Utils.lerp(1, 0.35, ss(0, 0.5, w.t));
+    return Utils.lerp(crawl, 0.12, ss(w.dur - 0.75, w.dur - 0.3, w.t));
+  }
+
+  /** Slow motion that should be heard: the kill cam's, not the countdown's (the siren stays true). */
+  get audioTimeScale() { return this.nukeWindup ? 1 : this.timeScale; }
 
   _spawnShot() {
     const tank = this._pendingShooter;
     this._pendingShooter = null;
-    if (!tank || !tank.alive) { this.phase = 'sim'; return; }
+    if (this.nukeWindup) {
+      this.nukeWindup = null;
+      this.timeScale = 1;
+      if (this.banner && this.banner.nuke) this.banner.timer = Math.min(this.banner.timer, 0.5);
+    }
+    if (!tank || !tank.alive) { WeaponSFX3D.armSiren(null); this.phase = 'sim'; return; }
     const def = ItemCatalog.weapon(tank.selectedWeapon);
     tank.consumeAmmo(def.id);
     Replay3D.begin(this, tank, def);
+    // from here the shell in flight keeps the siren going
+    WeaponSFX3D.armSiren(null);
 
     if (tank.buried) {
       this.terrain.crater(tank.x, tank.y + 10, tank.z, 24);
@@ -847,6 +883,13 @@ class Game3D {
         break;
       }
       case 'delay':
+        if (this.nukeWindup) {
+          // counted in real time: the slow motion mustn't stretch the countdown
+          const w = this.nukeWindup;
+          w.t += dt / Math.max(0.05, this.timeScale);
+          if (w.t >= w.dur) this._spawnShot();
+          break;
+        }
         this.delayTimer -= dt;
         if (this.delayTimer <= 0) this._spawnShot();
         break;
@@ -893,6 +936,7 @@ class Game3D {
     }
 
     if (this.phase !== 'sim' && this.killcam) this._updateKillcam(dt);
+    else if (this.nukeWindup && this.phase === 'delay') this.timeScale = this._windupScale(this.nukeWindup);
     else if (this.phase !== 'sim') this.timeScale = 1;
 
     if (this.banner) {
@@ -916,6 +960,7 @@ class Game3D {
     if (!this.terrain._hasSavedScenery) this.terrain.generateScenery();
     Replay3D.clear();
     this.killcam = null;
+    this.nukeWindup = null;
     this.timeScale = 1;
     this._pendingBlasts = [];
     this.tanks = data.players.map(d => Tank3D.deserialize(d));

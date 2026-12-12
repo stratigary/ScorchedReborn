@@ -57,7 +57,16 @@ class HUD3D {
       ctx.fillStyle = `rgba(255,255,255,${Utils.clamp(FX3D.flashAlpha, 0, 1)})`;
       ctx.fillRect(0, 0, 1600, 900);
     }
-    if (g.banner && cine < 0.3) this._drawBanner(ctx);
+    if (g.nukeWindup) {
+      // the screen edges pulse red with the siren
+      const w = g.nukeWindup, pulse = 0.5 + 0.5 * Math.sin(w.t * Math.PI * 2 * 0.9);
+      const vg = ctx.createRadialGradient(800, 450, 300, 800, 450, 980);
+      vg.addColorStop(0, 'rgba(255,30,10,0)');
+      vg.addColorStop(1, `rgba(255,30,10,${(0.12 + 0.16 * pulse).toFixed(3)})`);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, 1600, 900);
+    }
+    if (g.banner && (cine < 0.3 || g.banner.nuke)) this._drawBanner(ctx);
     if (this.toast) {
       this.toast.t -= dt;
       ctx.save();
@@ -540,14 +549,17 @@ class HUD3D {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 250 - 64, 1600, 116);
     ctx.font = '40px "Lucida Console", Monaco, monospace';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = '#39ff6a';
-    ctx.shadowBlur = 18;
+    const w = b.nuke ? this.game.nukeWindup : null;
+    ctx.fillStyle = b.nuke ? '#ffe14a' : '#ffffff';
+    ctx.shadowColor = b.nuke ? '#ff3b2f' : '#39ff6a';
+    ctx.shadowBlur = b.nuke && w ? 14 + 12 * Math.abs(Math.sin(w.t * Math.PI * 0.9)) : 18;
     ctx.fillText(b.text, 800, 240);
-    if (b.sub) {
+    let sub = b.sub;
+    if (w) sub += '  \u00b7  T-' + Math.max(1, Math.ceil(w.dur - w.t));
+    if (sub) {
       ctx.font = '19px "Lucida Console", Monaco, monospace';
-      ctx.fillStyle = '#9fe8ff';
-      ctx.fillText(b.sub, 800, 278);
+      ctx.fillStyle = b.nuke ? '#ffb0a0' : '#9fe8ff';
+      ctx.fillText(sub, 800, 278);
     }
     ctx.restore();
   }

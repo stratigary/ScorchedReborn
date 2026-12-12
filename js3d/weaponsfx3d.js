@@ -41,6 +41,7 @@ const WeaponSFX3D = {
   _whistles: new Map(),   // shell -> whistle handle
   _rollers: new Map(),    // shell -> roller handle
   _sirens: new Map(),     // tier -> siren handle
+  _armed: null,           // tier whose siren winds up before its nuke is fired
   _sirenHeld: new Set(),  // tiers that just detonated: silent until none of that tier is in flight
   _camProxy: null,
   rate: 1,                // < 1 in slow motion: lower and longer
@@ -234,6 +235,18 @@ const WeaponSFX3D = {
     return true;
   },
 
+  /**
+   * A nuke's launch countdown: start its siren now, before there's a shell,
+   * and keep it going until the shell takes over (armSiren(null) at launch).
+   */
+  armSiren(def) {
+    const tier = def ? this.SIRENS[typeof def === 'string' ? def : def.id] || null : null;
+    this._armed = tier;
+    if (!tier || !this._ready() || this.sfx.muted) return;
+    this._sirenHeld.delete(tier);
+    if (!this._sirens.has(tier)) this._sirens.set(tier, this.sfx.startNukeSiren(tier));
+  },
+
   /* ---- per frame: listener + flight loops ---- */
 
   /**
@@ -257,6 +270,7 @@ const WeaponSFX3D = {
     }
     if (s.muted) return;
     const seenW = new Set(), seenR = new Set(), tiers = new Set();
+    if (this._armed && !replay) tiers.add(this._armed);
     for (const p of shells || []) {
       if (p.dead || !p.def) continue;
       const id = p.def.id, sp = p.def.special;
@@ -304,5 +318,6 @@ const WeaponSFX3D = {
     if (this.sfx && this.sfx.ctx) this.sfx.stopAllLoops();
     this._forgetLoops();
     this._sirenHeld.clear();
+    this._armed = null;
   },
 };

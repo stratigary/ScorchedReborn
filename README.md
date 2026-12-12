@@ -93,7 +93,10 @@ the 18 weapons has its own launch, special moment (bouncer bounces, leapfrog
 hops, the MIRV split, homing lock-on, orbital strikes and rods being called
 in, the singularity opening) and impact. Shells whistle as they rise and fall,
 the roller rumbles with its speed, and an air-raid siren sounds while a nuke is
-in the air, cut off right before it lands. Blasts arrive after their flash: up
+in the air, cut off right before it lands. Firing a nuke starts a launch
+countdown first (2–3.5 s, longer for bigger bombs): the siren winds up, the
+camera creeps in on the launcher, the world slows to a crawl and all but
+freezes for a breath, then the gun fires and the shell carries the siren up. Blasts arrive after their flash: up
 to about a third of a second from across the map. In the kill cam and replays
 they slow down, drop in pitch and muffle along with everything else. Its
 optional `.mp3` samples go in [`audio/`](audio/README.md).

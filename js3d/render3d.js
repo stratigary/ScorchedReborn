@@ -1553,6 +1553,7 @@ class Renderer3D {
         c.holdTimer = e.nuclear ? 3.2 : 1.4;
         c.holdR = e.r;
       } else if (e.type === 'turn') { c.orbitOffsetYaw = 0; }
+      else if (e.type === 'nukeWindup') c.nukeYaw = Utils.deg2rad(e.tank.azimuth) + Math.PI * (Math.random() < 0.5 ? 0.7 : -0.7);
     }
     g.events.length = 0;
 
@@ -1570,6 +1571,7 @@ class Renderer3D {
     const kc = g.killcam;
     if (this.replay) mode = 'replay';
     else if (kc && kc.stage !== 'out' && g.phase !== 'idle') mode = 'killcam';
+    else if (g.nukeWindup && g.phase === 'delay' && c.userMode !== 'overview') mode = 'nuke';
     else if (g.phase === 'idle' || !t) mode = 'menu';
     else if (busy && c.followShell && c.userMode !== 'overview') mode = 'chase';
     else if (busy && c.holdPoint && c.holdTimer > 0 && c.userMode !== 'overview') mode = 'hold';
@@ -1643,6 +1645,17 @@ class Renderer3D {
         this._focusDist = r;
         break;
       }
+      case 'nuke': {
+        // launch countdown: low beside the launcher, creeping in and looking up the line of fire
+        const w = g.nukeWindup, k = w.tank, u = Utils.clamp(w.t / w.dur, 0, 1);
+        c.nukeYaw = (c.nukeYaw || 0) + dt * 0.1;
+        const r = (220 - 100 * u) * k.scale + 30;
+        const az = Utils.deg2rad(k.azimuth);
+        lookTarget.set(k.x + Math.cos(az) * 45, k.y + (20 + 26 * u) * k.scale, k.z + Math.sin(az) * 45);
+        camPos.set(k.x + Math.cos(c.nukeYaw) * r, k.y + (16 + 26 * (1 - u)) * k.scale + 8, k.z + Math.sin(c.nukeYaw) * r);
+        this._focusDist = r;
+        break;
+      }
       case 'replay': {
         const R = this.replay;
         c.replayYaw += dt * 0.15;
@@ -1682,9 +1695,10 @@ class Renderer3D {
       if (camPos.y < gh) camPos.y = gh;
     }
     const fast = mode === 'chase' || mode === 'replay';
-    const k = 1 - Math.pow(fast ? 0.0005 : mode === 'killcam' ? 0.02 : 0.004, dt);
+    const slowCam = mode === 'killcam' || mode === 'nuke';
+    const k = 1 - Math.pow(fast ? 0.0005 : slowCam ? 0.02 : 0.004, dt);
     c.pos.lerp(camPos, k);
-    c.lookAt.lerp(lookTarget, 1 - Math.pow(fast ? 0.0001 : mode === 'killcam' ? 0.005 : 0.002, dt));
+    c.lookAt.lerp(lookTarget, 1 - Math.pow(fast ? 0.0001 : slowCam ? 0.005 : 0.002, dt));
     // the eye itself must never end up underground either (lerps cut corners)
     if (g.terrain) {
       const eh = Math.max(SEA3D, g.terrain.worldHeightAt(c.pos.x, c.pos.z)) + 8;
@@ -1729,7 +1743,7 @@ class Renderer3D {
     this._updateCamera(realDt);
     this.camera.updateMatrixWorld();
     Audio3D.update(realDt, g, this.replay, this.camera);
-    WeaponSFX3D.update(this.replay ? this.replay.shells : g.projectiles, this.camera, g.timeScale, !!this.replay);
+    WeaponSFX3D.update(this.replay ? this.replay.shells : g.projectiles, this.camera, g.audioTimeScale, !!this.replay);
 
     // animate world
     this.skyMat.uniforms.time.value = this.time;
@@ -1767,7 +1781,7 @@ class Renderer3D {
 
     // cinematic grade: kill cam / replay get depth of field, deeper vignette,
     // a little chromatic fringe and desaturation
-    const cineWanted = (this.camMode === 'killcam' || this.camMode === 'replay') ? 1 : 0;
+    const cineWanted = (this.camMode === 'killcam' || this.camMode === 'replay') ? 1 : this.camMode === 'nuke' ? 0.7 : 0;
     this._cine += (cineWanted - this._cine) * Math.min(1, realDt * 4);
     const cine = this._cine;
     // slow motion stretches the white-hot phase: hold the glare back

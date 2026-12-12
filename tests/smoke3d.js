@@ -497,7 +497,7 @@ vm.runInContext(`
   /* --- weapon sounds: every weapon is voiced by sfx.js and no flight loop outlives its shell --- */
   {
     const log = [], live = new Set();
-    const loop = (kind) => { const h = { kind, stop() { live.delete(h); log.push(['stop', kind]); }, update() {}, setSpeed() {} }; live.add(h); return h; };
+    const loop = (kind) => { const h = { kind, stop() { live.delete(h); log.push(['stop', kind]); }, update() {}, setSpeed() {} }; live.add(h); log.push(['start', kind]); return h; };
     globalThis.HybridTankSFX = function () {
       Object.assign(this, {
         ctx: null, samples: {}, muted: false, speedOfSound: 343,
@@ -525,9 +525,10 @@ vm.runInContext(`
       s.azimuth = V3.bearing(s.x, s.z, v.x, v.z); s.angle = 50; s.power = 60;
       const from = log.length;
       g.fire(s);
-      let guard = 60 * 25, flew = false;
+      let guard = 60 * 25, flew = false, minTS = 1, windupReal = 0;
       while (g.phase !== 'aim' && g.phase !== 'roundend' && g.phase !== 'shop' && g.phase !== 'over' && guard-- > 0) {
-        g.update(dt);
+        if (g.nukeWindup) { minTS = Math.min(minTS, g.timeScale); windupReal += dt / g.timeScale; assert(g.audioTimeScale === 1, 'countdown slowed the audio'); }
+        g.update(dt * g.timeScale);
         WeaponSFX3D.update(g.projectiles, null);
         if (live.size) flew = true;
       }
@@ -539,6 +540,13 @@ vm.runInContext(`
       assert(live.size === 0, w.id + ' left loops running: ' + [...live].map(h => h.kind));
       if (w.special !== 'railgun') assert(flew, w.id + ' never whistled / rumbled');
       const tier = WeaponSFX3D.SIRENS[w.id];
+      if (tier) {
+        // countdown: siren wails before the gun fires, the world slows to a crawl, then the shell carries the same siren
+        const st0 = mine.findIndex(e => e[0] === 'start' && e[1] === 'siren:' + tier), la = mine.findIndex(e => e[0] === key && e[1] === 'launch');
+        assert(st0 >= 0 && st0 < la, w.id + ' siren did not start before launch');
+        assert(mine.filter(e => e[0] === 'start' && e[1] === 'siren:' + tier).length === 1, w.id + ' siren restarted at launch');
+        assert(minTS < 0.2 && windupReal > 2, w.id + ' countdown: min timeScale ' + minTS.toFixed(2) + ', ' + windupReal.toFixed(2) + ' s');
+      }
       if (tier && has('impact')) {
         const st = mine.findIndex(e => e[0] === 'stop' && e[1] === 'siren:' + tier), im = mine.findIndex(e => e[0] === key && e[1] === 'impact');
         assert(st >= 0 && st < im, w.id + ' siren not stopped before its impact');
@@ -559,6 +567,7 @@ vm.runInContext(`
     g.phase = 'aim'; g.turnIdx = 0; g.awaitingConfirm = false;
     s.azimuth = V3.bearing(MAP3D / 2, MAP3D / 2, s.x, s.z); s.angle = 45; s.power = 100;
     g.fire(s);
+    for (let i = 0; i < 60 * 8 && !g.projectiles.length; i++) { g.update(dt * g.timeScale); WeaponSFX3D.update(g.projectiles, null); }
     for (let i = 0; i < 30; i++) { g.update(dt); WeaponSFX3D.update(g.projectiles, null); }
     assert(g.projectiles.length && live.size >= 2, 'thermo shell not whistling + siren: ' + [...live].map(h => h.kind));
     for (const p of g.projectiles) { p.x = -5000; p.vx = -2000; }
