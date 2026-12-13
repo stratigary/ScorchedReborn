@@ -7,9 +7,11 @@
 const WEAPONS = [
   { id: 'missile',     name: 'Basic Missile',   price: 0,    level: 1, qty: 0, unlimited: true,
     dmg: 30,  radius: 24,  bubble: 'default',     desc: 'Reliable, free, unlimited.' },
+  { id: 'heavymissile', name: 'Heavy Missile',  price: 600,   level: 1, qty: 5,
+    dmg: 45,  radius: 26,  bubble: 'default',     desc: 'A beefier missile for the price of lunch. Five to a crate.' },
   { id: 'dirt',        name: 'Dirt Bomb',       price: 1200,  level: 1, qty: 3, special: 'dirt',
     dmg: 0,   radius: 46,  bubble: 'dirt',        desc: 'Deposits a soil mound. Bury your enemies.' },
-  { id: 'babynuke',    name: 'Baby Nuke',       price: 1800,  level: 1, qty: 2, nuclear: true,
+  { id: 'babynuke',    name: 'Baby Nuke',       price: 1800,  level: 1, qty: 3, nuclear: true,
     dmg: 48,  radius: 40,  shake: 8,  bubble: 'nuke', desc: 'Small nuke, big attitude.' },
   { id: 'bouncer',     name: 'Bouncer',         price: 1500,  level: 1, qty: 3, special: 'bouncer',
     dmg: 35,  radius: 26,  bubble: 'bouncer',     desc: 'Reflects off slopes up to 3 times.' },
@@ -87,7 +89,7 @@ const UTILITIES = [
     desc: 'Energy dome absorbing 100 damage. Activate with [X].' },
   { id: 'battery',   name: 'Shield Battery',    price: 1500, level: 2, qty: 1,
     desc: 'Recharges an active shield by 50. Press [X] while shielded.' },
-  { id: 'predeploy', name: 'Pre-Deploy Shield', price: 3000, level: 2, checkbox: true,
+  { id: 'predeploy', name: 'Pre-Deploy Shield', price: 3000, level: 3, checkbox: true,
     desc: 'Spawn next round with a shield already active.' },
 ];
 

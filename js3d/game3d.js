@@ -256,8 +256,10 @@ class Game3D {
       sub: '', timer: 2.8,
     };
     for (const t of this.tanks) {
-      if (t.alive) { this._award(t, 50, 2000); t.score += 100; }
-      if (t === winner) { this._award(t, 100, 2500); t.score += 150; }
+      // interest on the war chest, then survival / win pay that grows every round
+      if (isFinite(t.cash) && t.cash > 0) t.cash += Math.round(t.cash * BALANCE.interest);
+      if (t.alive) { this._award(t, 50, BALANCE.survival + roundBonus(this.round)); t.score += 100; }
+      if (t === winner) { this._award(t, 100, BALANCE.win + roundBonus(this.round)); t.score += 150; }
       if (!this.settings.noLevels) SaveSystem.saveProfile(t.name, t.xp);
     }
     this._event('roundend', { winner });
@@ -845,14 +847,22 @@ class Game3D {
 
   damageTank(victim, amount, owner, direct = false, silent = false, pierceShield = false) {
     if (!victim.alive || amount <= 0) return 0;
+    const shieldBefore = victim.shield ? victim.shield.hp : 0;
     const actual = victim.takeDamage(amount, pierceShield);
+    const absorbed = shieldBefore - (victim.shield ? victim.shield.hp : 0);
     if (owner && owner !== victim) {
       victim.lastDamager = owner;
       if (actual > 0) {
-        owner.cash += actual * 20;
+        owner.cash += actual * BALANCE.dmgPay;
         owner.score += actual;
         owner.roundDamage += actual;
         this._award(owner, actual + (direct ? 30 : 0), 0);
+      }
+      // knocking down a shield pays like hull damage (score and XP at half rate)
+      if (absorbed > 0) {
+        owner.cash += Math.round(absorbed * BALANCE.dmgPay);
+        owner.score += Math.round(absorbed * 0.5);
+        this._award(owner, Math.round(absorbed * 0.5), 0);
       }
     }
     if (!silent && actual > 0) {
@@ -867,8 +877,10 @@ class Game3D {
     if (this.settings.noLevels) return;
     const ups = tank.addXP(xp);
     if (ups > 0) {
+      const bonus = levelUpBonus(tank.level - ups, tank.level);
+      tank.cash += bonus;
       AudioEngine.levelUp();
-      FX3D.addBubble(tank.x, tank.y + 80, tank.z, `LEVEL UP! Lv ${tank.level}`, 2.2, { color: '#7dff9a' });
+      FX3D.addBubble(tank.x, tank.y + 80, tank.z, `LEVEL UP! Lv ${tank.level}  +${Utils.money(bonus)}`, 2.4, { color: '#7dff9a' });
       SaveSystem.saveProfile(tank.name, tank.xp);
     }
   }

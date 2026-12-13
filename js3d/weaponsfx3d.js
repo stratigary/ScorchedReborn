@@ -200,7 +200,7 @@ const WeaponSFX3D = {
   dir: 'audio/',
 
   KEYS: {
-    missile: 'basicMissile', dirt: 'dirtBomb', bouncer: 'bouncer', babynuke: 'babyNuke',
+    missile: 'basicMissile', heavymissile: 'basicMissile', dirt: 'dirtBomb', bouncer: 'bouncer', babynuke: 'babyNuke',
     roller: 'roller', megadirt: 'megaDirtBomb', napalm: 'napalm', tacnuke: 'tacticalNuke',
     leapfrog: 'leapFrog', fissure: 'fissureCharge', mirv: 'mirv', laser: 'orbitalMaser',
     homing: 'homingMissile', railgun: 'railgun', kinetic: 'kineticRods', singularity: 'singularity',

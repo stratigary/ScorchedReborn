@@ -145,9 +145,11 @@ class Tank {
     let dmg = amount;
     if (this.buried) dmg *= 0.5; // dirt blanket dampens blasts
     if (this.shield && !pierceShield) {
-      const absorbed = Math.min(this.shield.hp, dmg);
+      // shells tear through energy shields faster than through armour
+      const mult = BALANCE.shieldDmgMult;
+      const absorbed = Math.min(this.shield.hp, dmg * mult);
       this.shield.hp -= absorbed;
-      dmg -= absorbed;
+      dmg = Math.max(0, dmg - absorbed / mult);
       if (this.shield.hp <= 0) {
         this.shield = null;
         AudioEngine.humStop();
