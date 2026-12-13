@@ -10,6 +10,13 @@
  */
 
 
+/** Shell body / trail colours for the newer weapons. */
+const SHELL_TINTS3D = {
+  meteorite: ['#ffb070', '#ff7a2a'], jackpot: ['#ffd54f', '#ffe9a0'], glacier: ['#cfeeff', '#9fdcff'],
+  acid: ['#b8ff70', '#8fd44a'], teleport: ['#e0c8ff', '#bf8fff'], decoy: ['#efe2b0', '#e8d9a0'],
+  grapple: ['#ffe07a', '#ffd54f'], quake: ['#e8c890', '#c8a070'],
+};
+
 class Renderer3D {
   constructor(canvas, game) {
     this.canvas = canvas;
@@ -588,7 +595,7 @@ class Renderer3D {
     const j0 = Math.max(0, r.j0 - 1), j1 = Math.min(GRID3D, r.j1 + 1);
     const geo = this.terrainMesh.geometry;
     const pos = geo.attributes.position.array, col = geo.attributes.color.array, nrm = geo.attributes.normal.array;
-    const h = ter.h, soot = ter.soot, fl = ter.floor;
+    const h = ter.h, soot = ter.soot, fl = ter.floor, ice = ter.ice || new Uint8Array(h.length);
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * N + i, k3 = k * 3;
@@ -600,6 +607,12 @@ class Renderer3D {
         const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
         nx /= nl; ny /= nl; nz /= nl;
         nrm[k3] = nx; nrm[k3 + 1] = ny; nrm[k3 + 2] = nz;
+        if (ice[k]) {
+          // Glacier Bomb ice: pale blue-white, a touch brighter on the flats
+          const c = this._groundColor(y, ny, 0, false), w = 0.78;
+          col[k3] = c[0] + (0.62 + 0.1 * ny - c[0]) * w; col[k3 + 1] = c[1] + (0.8 + 0.08 * ny - c[1]) * w; col[k3 + 2] = c[2] + (0.95 - c[2]) * w;
+          continue;
+        }
         const c = this._groundColor(y, ny, soot[k], fl[k] > BEDROCK3D + 1 && y <= fl[k] + 0.5);
         col[k3] = c[0]; col[k3 + 1] = c[1]; col[k3 + 2] = c[2];
       }
@@ -896,9 +909,11 @@ class Renderer3D {
       let v = this.shellViews.get(p);
       if (!v) {
         const neutron = p.def.special === 'neutron';
-        const big = neutron || (p.def.radius || 20) > 55;
-        const color = neutron ? '#c8ff9a' : p.def.special === 'dirt' ? '#a87b46' : p.def.special === 'homing' ? '#9fe0ff' : big ? '#ffe7a0' : '#ffffff';
-        const r = neutron ? 5 : big ? 4.2 : 2.8;
+        const meteor = p.def.special === 'meteorite';
+        const big = neutron || meteor || (p.def.radius || 20) > 55;
+        const tint = SHELL_TINTS3D[p.def.jackpot ? 'jackpot' : p.def.special];
+        const color = tint ? tint[0] : neutron ? '#c8ff9a' : p.def.special === 'dirt' ? '#a87b46' : p.def.special === 'homing' ? '#9fe0ff' : big ? '#ffe7a0' : '#ffffff';
+        const r = meteor ? 11 : neutron ? 5 : big ? 4.2 : 2.8;
         const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(p.def.special === 'dirt' ? 1 : 3) }));
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.particleTex, color: new THREE.Color(color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
         glow.scale.setScalar(r * 5);
@@ -908,7 +923,7 @@ class Renderer3D {
         const tg = new THREE.BufferGeometry();
         tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(trailMax * 3), 3));
         tg.setAttribute('alpha', new THREE.BufferAttribute(new Float32Array(trailMax), 1));
-        const trailColor = neutron ? '#7dff5a' : p.def.special === 'homing' ? '#7fd4ff' : p.def.special === 'kinetic_rod' ? '#ff9a7a' : '#ffdca0';
+        const trailColor = tint ? tint[1] : neutron ? '#7dff5a' : p.def.special === 'homing' ? '#7fd4ff' : p.def.special === 'kinetic_rod' ? '#ff9a7a' : '#ffdca0';
         const trail = new THREE.Line(tg, new THREE.ShaderMaterial({
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
           uniforms: { color: { value: new THREE.Color(trailColor) } },
@@ -935,7 +950,14 @@ class Renderer3D {
       v.trail.geometry.attributes.alpha.needsUpdate = true;
       // exhaust smoke
       v.smokeAcc += 1;
-      if (!p.rolling && v.smokeAcc % 2 === 0) FX3D.smokePuff(p.x, p.y, p.z, 'rgba(220,220,220,0.28)', Utils.rand(4, 7));
+      if (!p.rolling && v.smokeAcc % 2 === 0) FX3D.smokePuff(p.x, p.y, p.z, p.def.special === 'meteorite' ? 'rgba(70,60,55,0.5)' : 'rgba(220,220,220,0.28)', Utils.rand(4, 7) * (p.def.special === 'meteorite' ? 2 : 1));
+      if (p.def.special === 'meteorite') {
+        // burning up on the way down
+        for (let i = 0; i < 3; i++) {
+          FX3D.spawn({ x: p.x + Utils.rand(-3, 3), y: p.y + Utils.rand(-3, 3), z: p.z + Utils.rand(-3, 3), vx: -p.vx * 0.08, vy: -p.vy * 0.08, vz: -p.vz * 0.08,
+            life: Utils.rand(0.25, 0.6), size: Utils.rand(10, 18), color: Utils.choice(['#ffb040', '#ff7a1a', '#ffe08a']), grav: 0, kind: 'glow' });
+        }
+      }
     }
     for (const [p, v] of this.shellViews) {
       if (!seen.has(p)) { this._disposeObject(v.mesh); this._disposeObject(v.trail); this.shellViews.delete(p); }
@@ -992,6 +1014,39 @@ class Renderer3D {
           }
           break;
         }
+        case 'decoy': {
+          v.obj.position.set(hz.x, hz.y, hz.z);
+          // an inflatable never quite holds still
+          const wob = Math.sin(this.time * 2.2 + hz.x) * 0.05;
+          v.obj.rotation.set(wob, -hz.heading, Math.sin(this.time * 1.7 + hz.z) * 0.04);
+          v.body.scale.y = 1 + 0.03 * Math.sin(this.time * 3 + hz.z);
+          v.turret.rotation.y = -Utils.deg2rad(hz.azimuth) + hz.heading;
+          const grow = Math.min(1, (hz.age || 0) * 4);
+          v.obj.scale.setScalar(0.2 + 0.8 * grow);
+          break;
+        }
+        case 'carpet':
+          v.obj.position.set(hz.x, hz.y, hz.z);
+          v.obj.rotation.set(0, -hz.heading, Math.sin(this.time * 1.3) * 0.04);
+          v.light.visible = Math.sin(this.time * 9) > 0.3;
+          if (Math.random() < 0.6) {
+            const c = Math.cos(hz.heading), sn = Math.sin(hz.heading);
+            for (const side of [-1, 1]) FX3D.smokePuff(hz.x - c * 20 - sn * side * 22, hz.y, hz.z - sn * 20 + c * side * 22, 'rgba(235,235,240,0.35)', 6);
+          }
+          break;
+        case 'acidstorm': {
+          v.obj.position.set(hz.x, hz.y, hz.z);
+          const a = Math.min(1, (hz.age || 0) * 2.5) * Utils.clamp((hz.life - (hz.age || 0)) / 0.8, 0, 1);
+          v.puffs.forEach((sp, i) => {
+            sp.material.opacity = 0.55 * a;
+            sp.position.y = sp.userData.y + Math.sin(this.time * 0.9 + i) * 4;
+          });
+          v.glow.material.opacity = 0.35 * a * (0.8 + 0.2 * Math.sin(this.time * 5));
+          break;
+        }
+        case 'aciddrop':
+          v.obj.position.set(hz.x, hz.y, hz.z);
+          break;
         case 'rods':
           v.obj.position.set(hz.x, g.terrain.heightAt(hz.x, hz.z) + 1, hz.z);
           v.obj.material.opacity = 0.5 + 0.5 * Math.sin(this.time * 12);
@@ -1001,7 +1056,7 @@ class Renderer3D {
       }
     }
     for (const [hz, v] of this.hazardViews) {
-      if (!seen.has(hz)) { if (v.obj) this._disposeObject(v.obj); this.hazardViews.delete(hz); }
+      if (!seen.has(hz)) { if (v.obj) { if (v.shared) this.scene.remove(v.obj); else this._disposeObject(v.obj); } this.hazardViews.delete(hz); }
     }
   }
 
@@ -1063,6 +1118,95 @@ class Renderer3D {
         const m = new THREE.Mesh(new THREE.RingGeometry(30, 36, 4, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff4444').multiplyScalar(2), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
         m.rotation.x = -Math.PI / 2;
         return { obj: m };
+      }
+      case 'decoy': {
+        // a convincing-from-a-distance rubber tank in its owner's colours
+        const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color(hz.color || '#b8ac7e').lerp(new THREE.Color('#c8bc90'), 0.2), roughness: 0.9, metalness: 0 });
+        const dark = new THREE.MeshStandardMaterial({ color: 0x3a3a34, roughness: 0.95, metalness: 0 });
+        const obj = new THREE.Group();
+        const body = new THREE.Group();
+        obj.add(body);
+        // built from fat tubes like a bouncy castle: tracks, deck, turret ring, barrel
+        const tube = (r, len, mat) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 5, 12), mat); m.rotation.z = Math.PI / 2; return m; };
+        const trackL = tube(3.6, 22, dark), trackR = tube(3.6, 22, dark);
+        trackL.position.set(0, 3.6, 8.6); trackR.position.set(0, 3.6, -8.6);
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(26, 6, 14), paint);
+        deck.position.y = 7.5;
+        const rimF = tube(2.6, 12, paint), rimB = tube(2.6, 12, paint);
+        rimF.rotation.set(Math.PI / 2, 0, 0); rimB.rotation.set(Math.PI / 2, 0, 0);
+        rimF.position.set(13.5, 7.5, 0); rimB.position.set(-13.5, 7.5, 0);
+        const rimL = tube(2.6, 24, paint), rimR = tube(2.6, 24, paint);
+        rimL.position.set(0, 9.5, 7); rimR.position.set(0, 9.5, -7);
+        const turret = new THREE.Group();
+        turret.position.y = 12;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(5.5, 2.4, 10, 20), paint);
+        ring.rotation.x = Math.PI / 2;
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(5.6, 16, 10, 0, TAU, 0, Math.PI / 2), paint);
+        dome.position.y = 0.5;
+        const barrel = tube(1.7, 15, paint);
+        barrel.rotation.z = Math.PI / 2 - 0.18;
+        barrel.position.set(11, 3, 0);
+        // the valve that gives it away up close
+        const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.2, 8), dark);
+        valve.position.set(-8, 11.2, 4);
+        turret.add(ring, dome, barrel);
+        body.add(trackL, trackR, deck, rimF, rimB, rimL, rimR, valve, turret);
+        body.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+        return { obj, body, turret };
+      }
+      case 'carpet': {
+        const metal = new THREE.MeshStandardMaterial({ color: 0x4a515e, roughness: 0.5, metalness: 0.6 });
+        const darker = new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.6, metalness: 0.5 });
+        const obj = new THREE.Group();
+        const fus = new THREE.Mesh(new THREE.CapsuleGeometry(5.5, 50, 6, 14), metal);
+        fus.rotation.z = Math.PI / 2;
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(16, 1.6, 96), metal);
+        wing.position.set(2, 0, 0);
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(9, 1.2, 30), metal);
+        tail.position.set(-26, 1, 0);
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(10, 13, 1.2), darker);
+        fin.position.set(-27, 7, 0);
+        obj.add(fus, wing, tail, fin);
+        for (const zz of [-34, -18, 18, 34]) {
+          const eng = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 12, 10), darker);
+          eng.rotation.z = Math.PI / 2;
+          eng.position.set(6, -2.5, zz);
+          obj.add(eng);
+        }
+        const glass = new THREE.Mesh(new THREE.SphereGeometry(3.4, 10, 8), new THREE.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.1, metalness: 0.8, emissive: 0x0a2a40 }));
+        glass.position.set(27, 2, 0);
+        obj.add(glass);
+        const light = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff4a4a').multiplyScalar(4) }));
+        light.position.set(-30, 13.5, 0);
+        obj.add(light);
+        obj.traverse(o => { if (o.isMesh) o.castShadow = true; });
+        return { obj, light };
+      }
+      case 'acidstorm': {
+        const obj = new THREE.Group();
+        const puffs = [];
+        for (let i = 0; i < 9; i++) {
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color: new THREE.Color(i % 3 ? '#7f9a46' : '#a9c45a'), transparent: true, opacity: 0, depthWrite: false }));
+          const a = i * TAU / 9 + Math.random() * 0.4, rr = i === 0 ? 0 : Utils.rand(30, 80);
+          sp.userData.y = Utils.rand(-12, 18);
+          sp.position.set(Math.cos(a) * rr, sp.userData.y, Math.sin(a) * rr);
+          sp.scale.setScalar(Utils.rand(130, 190));
+          obj.add(sp);
+          puffs.push(sp);
+        }
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.particleTex, color: new THREE.Color('#9fff5a'), blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false }));
+        glow.scale.set(320, 120, 1);
+        glow.position.y = -20;
+        obj.add(glow);
+        return { obj, puffs, glow };
+      }
+      case 'aciddrop': {
+        if (!this._acidDrop) {
+          const geo = new THREE.CylinderGeometry(0.5, 0.5, 9, 4, 1, true);
+          geo.translate(0, 4.5, 0);
+          this._acidDrop = { geo, mat: new THREE.MeshBasicMaterial({ color: new THREE.Color('#b0ff60').multiplyScalar(2), transparent: true, opacity: 0.8, depthWrite: false }) };
+        }
+        return { obj: new THREE.Mesh(this._acidDrop.geo, this._acidDrop.mat), shared: true };
       }
       default: return { obj: null };
     }
@@ -1559,7 +1703,8 @@ class Renderer3D {
       if (e.type === 'shot' && e.shell) { c.followShell = e.shell; c.holdTimer = 0; c.holdPoint = null; }
       else if (e.type === 'explosion' && !e.isSub) {
         c.holdPoint = new THREE.Vector3(e.x, e.y, e.z);
-        c.holdTimer = e.nuclear ? 3.2 : 1.4;
+        c.holdTimer = e.hold || (e.nuclear ? 3.2 : 1.4);
+        if (e.wide) c.followShell = null;   // a sky full of bombs / meteors: watch the whole show, not one of them
         c.holdR = e.r;
       } else if (e.type === 'turn') { c.orbitOffsetYaw = 0; }
       else if (e.type === 'nukeWindup') c.nukeYaw = Utils.deg2rad(e.tank.azimuth) + Math.PI * (Math.random() < 0.5 ? 0.7 : -0.7);
@@ -1573,7 +1718,7 @@ class Renderer3D {
 
     // track the live shell while it flies
     if (c.followShell && (c.followShell.dead || !g.projectiles.includes(c.followShell))) {
-      const next = g.projectiles.find(p => !p.dead);
+      const next = g.projectiles.find(p => !p.dead && !p.noChase);
       c.followShell = next || null;
     }
     const busy = g.phase === 'sim' || g.phase === 'delay';

@@ -23,8 +23,11 @@ class AIController3D {
   beginTurn(game) {
     const t = this.tank;
     if (!t.shield && t.ammo('shield') > 0 && Math.random() < this.profile.shieldChance) t.activateShield();
+    else if (t.shield && t.shield.hp < 45 && t.ammo('battery') > 0) t.activateShield();   // top it off from a battery
+    this._decoyPoint = null;
     this._pickWeapon();
     this._considerEmp(game);
+    this._considerDecoy(game);
 
     if (t.type !== 'novice' && !t.shortedTurn && t.fuel > 0 && !t.buried && !t.falling) {
       const cur = this._evaluatePosition(game, t.x, t.z);
@@ -132,9 +135,30 @@ class AIController3D {
     if (guarded.length && Math.random() < 0.55) t.selectedWeapon = 'emp';
   }
 
+  /** Put an inflatable decoy up off to one side, if there isn't one of ours standing already. */
+  _considerDecoy(game) {
+    const t = this.tank;
+    if (t.type === 'novice' || t.ammo('decoy') <= 0 || t.buried || t.selectedWeapon === 'emp') return;
+    if (game.hazards.some(h => h.kind === 'decoy' && !h.dead && h.owner === t)) return;
+    const enemies = game.tanks.filter(o => o.alive && o !== t);
+    if (!enemies.length || Math.random() > 0.35) return;
+    enemies.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
+    const e = enemies[0];
+    const b = Math.atan2(e.z - t.z, e.x - t.x) + (Math.random() < 0.5 ? 1 : -1) * Utils.rand(1.1, 1.9);
+    const d = Utils.rand(120, 170);
+    const x = Utils.clamp(t.x + Math.cos(b) * d, 50, MAP3D - 50), z = Utils.clamp(t.z + Math.sin(b) * d, 50, MAP3D - 50);
+    this._decoyPoint = { x, z, cy: game.terrain.heightAt(x, z) + 2 };
+    t.selectedWeapon = 'decoy';
+  }
+
   _pickWeapon() {
     const t = this.tank;
     let owned = t.ownedWeapons();
+    // tools rather than weapons: only a deliberate choice (see _considerDecoy) fires these
+    if (t.type !== 'novice') {
+      const tools = owned.filter(w => w.id !== 'decoy' && w.id !== 'teleport');
+      if (tools.length) owned = tools;
+    }
     if (t.buried) {
       owned = owned.filter(w => w.id !== 'dirt' && w.id !== 'megadirt');
       const safe = owned.filter(w => w.id === 'missile' || w.id === 'railgun' || w.id === 'laser');
@@ -149,8 +173,8 @@ class AIController3D {
       chosen = real[Math.min(real.length - 1, Utils.randInt(0, 1))] || owned[0];
     } else {
       const pref = pick === 'heavy'
-        ? ['neutron', 'thermo', 'singularity', 'kinetic', 'tacnuke', 'railgun', 'mirv', 'babynuke', 'homing', 'laser']
-        : ['tacnuke', 'railgun', 'mirv', 'homing', 'babynuke', 'laser', 'thermo', 'singularity'];
+        ? ['neutron', 'thermo', 'meteor', 'singularity', 'carpet', 'kinetic', 'tacnuke', 'napalmmirv', 'railgun', 'mirv', 'babynuke', 'homing', 'laser']
+        : ['tacnuke', 'railgun', 'mirv', 'napalmmirv', 'homing', 'babynuke', 'laser', 'thermo', 'singularity'];
       chosen = null;
       for (const id of pref) { const w = owned.find(o => o.id === id); if (w) { chosen = w; break; } }
       if (!chosen) chosen = owned.filter(w => (w.dmg || 0) > 0).sort((a, b) => score(b) - score(a))[0] || owned[0];
@@ -164,16 +188,19 @@ class AIController3D {
     const t = this.tank;
     const enemies = game.tanks.filter(o => o.alive && o !== t);
     if (!enemies.length) { this.targetAz = t.azimuth; this.targetEl = 45; this.targetPower = 50; return; }
+    // enemy decoys read as real contacts on the targeting scope
+    const contacts = enemies.concat(game.hazards.filter(h => h.kind === 'decoy' && !h.dead && h.owner !== t));
     let target;
     const emp = t.selectedWeapon === 'emp';
     const guarded = emp ? enemies.filter(o => o.shield || o.hasUpgrade('magshield')) : [];
-    if (guarded.length) {
+    if (t.selectedWeapon === 'decoy' && this._decoyPoint) target = this._decoyPoint;
+    else if (guarded.length) {
       guarded.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
       target = guarded[0];
-    } else if (t.type === 'novice') target = Utils.choice(enemies);
+    } else if (t.type === 'novice') target = Utils.choice(contacts);
     else {
-      enemies.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
-      target = enemies[0];
+      contacts.sort((a, b) => V3.dist2D(t.x, t.z, a.x, a.z) - V3.dist2D(t.x, t.z, b.x, b.z));
+      target = contacts[0];
     }
     const p = this.profile;
     const useWind = p.wind === 'sim';

@@ -6,7 +6,10 @@
  * optional .mp3 samples from audio/ and synthesizes whatever is missing.
  *
  * This bridge
- *   - maps the catalog's 18 weapon ids to HybridTankSFX keys
+ *   - maps the catalog's weapon ids to HybridTankSFX keys: its own 18, plus
+ *     voices for the newer weapons (decoy, grapple, glacier, quake, teleport,
+ *     acid rain, carpet bomb, meteor shower, the Refund) built here from
+ *     sfx.js's own primitives and added to its table, so sfx.js stays as is
  *   - converts world positions: sfx.js is tuned for a small world (panner
  *     reference 25, max 400, air absorption per unit), so game units are
  *     scaled by K before they reach it, the listener included
@@ -23,6 +26,173 @@
  * wrecks, sea splashes) stays with Audio3D.
  */
 
+/**
+ * Voices for the weapons sfx.js doesn't know, in its own format: each phase
+ * is called with `this` = the HybridTankSFX instance, so they use its buses,
+ * samples (with synthesized fallbacks) and primitives, and slow motion
+ * stretches them like the rest.
+ */
+const EXTRA_VOICES3D = {
+  decoyTank: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.2);
+      this._playSample('cannon', { bus, rate: 1.25, gain: 0.5, fallback: () => this._subDrop(bus, 180, 60, 0.14, 0.4) });
+    },
+    impact(pos) {
+      // a soft thump and the hiss of a big balloon filling
+      const bus = this._createBus(pos, 0.25);
+      this._subDrop(bus, 90, 40, 0.18, 0.35);
+      this._noise(bus, { filter: 'bandpass', f0: 900, f1: 2600, q: 2, dur: 0.9, gain: 0.3, attack: 0.05, delay: 0.05 });
+      this._tone(bus, { type: 'sine', f0: 160, f1: 260, dur: 0.6, gain: 0.08, delay: 0.1 });
+    },
+  },
+  grappleShot: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.2);
+      this._playSample('cannon', { bus, rate: 1.1, gain: 0.6, fallback: () => this._subDrop(bus, 160, 50, 0.16, 0.45) });
+      this._fmMetal(bus, { carrier: 900, ratio: 1.5, modDepth: 400, dur: 0.12, gain: 0.12, delay: 0.03 });
+    },
+    special(pos, n = 1) {
+      // cables firing out, then the winch reeling in
+      const bus = this._createBus(pos, 0.3);
+      for (let i = 0; i < Math.min(3, Math.max(1, n)); i++) this._noise(bus, { filter: 'highpass', f0: 3000, f1: 1200, dur: 0.12, gain: 0.25, delay: i * 0.05 });
+      this._tone(bus, { type: 'sawtooth', f0: 70, f1: 140, dur: 0.5, gain: 0.12, delay: 0.08 });
+      this._fmMetal(bus, { carrier: 520, ratio: 2.1, modDepth: 300, dur: 0.25, gain: 0.14, delay: 0.5 });
+    },
+    impact(pos) {
+      const bus = this._createBus(pos, 0.3);
+      this._subDrop(bus, 110, 36, 0.25, 0.4);
+      this._fmMetal(bus, { carrier: 700, ratio: 2.76, modDepth: 700, dur: 0.3, gain: 0.25 });
+      this._noise(bus, { f0: 1800, f1: 200, dur: 0.25, gain: 0.35 });
+    },
+  },
+  glacierBomb: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.25);
+      this._playSample('cannon', { bus, rate: 0.95, gain: 0.65, fallback: () => this._subDrop(bus, 150, 45, 0.18, 0.5) });
+    },
+    impact(pos) {
+      // a crack, then the crackle of ground freezing over
+      const bus = this._createBus(pos, 0.55);
+      this._subDrop(bus, 100, 30, 0.3, 0.4);
+      this._playSample('rockCrack', { bus, rate: 1.4, gain: 0.6, fallback: () => this._noise(bus, { filter: 'highpass', f0: 2500, f1: 900, dur: 0.2, gain: 0.45 }) });
+      for (let i = 0; i < 9; i++) this._fmMetal(bus, { carrier: 2200 + Math.random() * 1800, ratio: 1.41, modDepth: 900, dur: 0.12, gain: 0.07, delay: 0.12 + i * 0.07 + Math.random() * 0.04 });
+      this._noise(bus, { filter: 'highpass', f0: 6000, f1: 3000, dur: 1.0, gain: 0.12, attack: 0.2, delay: 0.1 });
+    },
+  },
+  quakeCharge: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.2);
+      this._playSample('cannon', { bus, rate: 0.82, gain: 0.7, fallback: () => this._subDrop(bus, 130, 40, 0.2, 0.55) });
+    },
+    special(pos) {
+      // the shockwave: a long sub rumble with gravel rattling through it
+      const bus = this._createBus(pos, 0.5);
+      this._subDrop(bus, 48, 22, 1.4, 0.75);
+      this._noise(bus, { brown: true, f0: 260, f1: 60, dur: 1.5, gain: 0.55, attack: 0.08, distort: true });
+      this._playSample('gravelSlide', { bus, rate: 0.8, gain: 0.6, delay: 0.2, dur: 1.2,
+        fallback: () => this._noise(bus, { brown: true, f0: 700, f1: 140, dur: 1.0, gain: 0.3, delay: 0.2 }) });
+      this._duck(0.06);
+    },
+    impact(pos) {
+      const bus = this._createBus(pos, 0.35);
+      this._subDrop(bus, 90, 28, 0.35, 0.55);
+      this._playSample('dirtHit', { bus, rate: 0.85, gain: 0.8, fallback: () => this._noise(bus, { brown: true, f0: 500, f1: 90, dur: 0.4, gain: 0.55 }) });
+    },
+  },
+  teleporter: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.3);
+      this._playSample('cannon', { bus, rate: 1.15, gain: 0.5, fallback: () => this._subDrop(bus, 170, 60, 0.14, 0.4) });
+      this._tone(bus, { type: 'sine', f0: 400, f1: 1400, dur: 0.35, gain: 0.1 });
+    },
+    impact(pos) {
+      // shimmering up-sweep: in one place, out the other
+      const bus = this._createBus(pos, 0.6);
+      this._tone(bus, { type: 'sine', f0: 220, f1: 1760, dur: 0.45, gain: 0.22 });
+      this._tone(bus, { type: 'triangle', f0: 330, f1: 2640, dur: 0.45, gain: 0.12, delay: 0.03 });
+      this._fmMetal(bus, { carrier: 1600, ratio: 1.5, modDepth: 1200, dur: 0.5, gain: 0.1, delay: 0.1 });
+      this._noise(bus, { filter: 'bandpass', f0: 1200, f1: 6000, q: 3, dur: 0.5, gain: 0.15 });
+    },
+  },
+  acidRain: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.25);
+      this._playSample('cannon', { bus, rate: 1.0, gain: 0.65, fallback: () => this._subDrop(bus, 150, 45, 0.16, 0.45) });
+    },
+    impact(pos) {
+      // a wet burst, then the sizzle of the downpour starting
+      const bus = this._createBus(pos, 0.4);
+      this._subDrop(bus, 110, 34, 0.25, 0.4);
+      this._noise(bus, { f0: 1600, f1: 300, dur: 0.3, gain: 0.4 });
+      this._playSample('fireCrackle', { bus, rate: 1.6, gain: 0.35, delay: 0.25, dur: 3.2,
+        fallback: () => this._noise(bus, { filter: 'highpass', f0: 4000, f1: 2500, dur: 3.4, gain: 0.16, attack: 0.5, delay: 0.25 }) });
+    },
+  },
+  carpetBomb: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.25);
+      this._playSample('cannon', { bus, rate: 0.92, gain: 0.7, fallback: () => this._subDrop(bus, 150, 45, 0.18, 0.5) });
+    },
+    special(pos) {
+      // the bomber passing over: a droning engine swelling and fading
+      const bus = this._createBus(pos, 0.5);
+      this._tone(bus, { type: 'sawtooth', f0: 62, f1: 54, dur: 3.2, gain: 0.12 });
+      this._tone(bus, { type: 'sawtooth', f0: 93, f1: 81, dur: 3.2, gain: 0.07 });
+      this._noise(bus, { brown: true, f0: 500, f1: 260, dur: 3.2, gain: 0.3, attack: 1.2 });
+    },
+    impact(pos) {
+      const bus = this._createBus(pos, 0.4);
+      this._subDrop(bus, 110, 30, 0.32, 0.55);
+      this._playSample('blastCrack', { bus, rate: 0.95, gain: 0.7, fallback: () => this._noise(bus, { f0: 1800, f1: 140, dur: 0.38, gain: 0.55 }) });
+    },
+  },
+  meteorShower: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.3);
+      this._playSample('cannon', { bus, rate: 0.85, gain: 0.7, fallback: () => this._subDrop(bus, 140, 40, 0.2, 0.55) });
+    },
+    special(pos) {
+      // the sky tearing open
+      const bus = this._createBus(null, 0.8);
+      this._noise(bus, { filter: 'bandpass', f0: 300, f1: 2400, q: 1.5, dur: 2.2, gain: 0.28, attack: 0.6 });
+      this._tone(bus, { type: 'sine', f0: 60, f1: 35, dur: 2.4, gain: 0.25 });
+    },
+    impact(pos) {
+      const bus = this._createBus(pos, 0.45);
+      this._subDrop(bus, 100, 26, 0.45, 0.65);
+      this._playSample('blastDeep', { bus, rate: 1.1, gain: 0.7, fallback: () => this._noise(bus, { brown: true, f0: 1200, f1: 90, dur: 0.6, gain: 0.6, distort: true }) });
+      this._playSample('rockCrack', { bus, rate: 0.9, gain: 0.5, delay: 0.04, fallback: () => this._noise(bus, { filter: 'highpass', f0: 2600, f1: 900, dur: 0.18, gain: 0.3, delay: 0.04 }) });
+    },
+  },
+  theRefund: {
+    launch(pos) {
+      const bus = this._createBus(pos, 0.25);
+      this._playSample('cannon', { bus, rate: 1.0, gain: 0.7, fallback: () => this._subDrop(bus, 160, 45, 0.16, 0.45) });
+    },
+    special(pos, jackpot = 1) {
+      const bus = this._createBus(pos, 0.3);
+      if (jackpot) {
+        // ka-ching
+        this._fmMetal(bus, { carrier: 1320, ratio: 3.5, modDepth: 500, dur: 0.5, gain: 0.18 });
+        this._fmMetal(bus, { carrier: 1760, ratio: 3.5, modDepth: 500, dur: 0.6, gain: 0.16, delay: 0.09 });
+        this._tone(bus, { type: 'triangle', f0: 2640, f1: 2640, dur: 0.4, gain: 0.08, delay: 0.09 });
+      } else {
+        // the sad trombone of a jammed breech
+        this._tone(bus, { type: 'sawtooth', f0: 330, f1: 300, dur: 0.22, gain: 0.08 });
+        this._tone(bus, { type: 'sawtooth', f0: 300, f1: 270, dur: 0.22, gain: 0.08, delay: 0.24 });
+        this._tone(bus, { type: 'sawtooth', f0: 270, f1: 200, dur: 0.6, gain: 0.08, delay: 0.48 });
+      }
+    },
+    impact(pos) {
+      const bus = this._createBus(pos, 0.35);
+      this._subDrop(bus, 120, 30, 0.32, 0.5);
+      this._playSample('blastCrack', { bus, rate: 1.05, gain: 0.8, fallback: () => this._noise(bus, { f0: 2000, f1: 160, dur: 0.35, gain: 0.55 }) });
+      this._fmMetal(bus, { carrier: 980, ratio: 2.76, modDepth: 500, dur: 0.18, gain: 0.08, delay: 0.05 });
+    },
+  },
+};
+
 const WeaponSFX3D = {
   K: 0.2,                 // game units -> sfx.js units
   sfx: null,
@@ -35,6 +205,9 @@ const WeaponSFX3D = {
     leapfrog: 'leapFrog', fissure: 'fissureCharge', mirv: 'mirv', laser: 'orbitalMaser',
     homing: 'homingMissile', railgun: 'railgun', kinetic: 'kineticRods', singularity: 'singularity',
     thermo: 'thermonuclear', neutron: 'neutronBomb',
+    decoy: 'decoyTank', grapple: 'grappleShot', glacier: 'glacierBomb', quake: 'quakeCharge',
+    teleport: 'teleporter', acidrain: 'acidRain', napalmmirv: 'mirv', carpet: 'carpetBomb',
+    meteor: 'meteorShower', refund: 'theRefund',
   },
   SIRENS: { babynuke: 'baby', tacnuke: 'tactical', thermo: 'thermo', neutron: 'neutron' },
 
@@ -55,6 +228,8 @@ const WeaponSFX3D = {
       this.sfx = new HybridTankSFX();
       // ~2.5 map widths per second: across the arena a blast is heard ~0.3 s after its flash
       this.sfx.speedOfSound = MAP3D * this.K * 2.5;
+      if (!this.sfx.weapons) this.sfx.weapons = {};
+      for (const [k, v] of Object.entries(EXTRA_VOICES3D)) if (!this.sfx.weapons[k]) this.sfx.weapons[k] = v;
     }
     return this.sfx;
   },

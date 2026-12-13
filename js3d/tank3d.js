@@ -66,6 +66,19 @@ class Tank3D extends Tank {
       // tick) is still a landing: it packs the chute away
       if (this.falling || this.chuteActive) return this._land(terrain, false);
       this.vy = 0;
+      // Glacier Bomb ice: no grip, so a tank on a slope slides downhill
+      if (this.alive && !this.buried && terrain.isIce && terrain.isIce(this.x, this.z)) {
+        const g = terrain.gradientAt(this.x, this.z);
+        const s = Math.hypot(g.x, g.z);
+        if (s > 0.12) {
+          const step = Math.min(70, 130 * s) * dt;
+          this.x = Utils.clamp(this.x - g.x / s * step, m, MAP3D - m);
+          this.z = Utils.clamp(this.z - g.z / s * step, m, MAP3D - m);
+          const ng = terrain.heightAt(this.x, this.z);
+          if (ng < this.y - 1.5) this.falling = true; else this.y = ng;
+          this.sliding = true;
+        } else this.sliding = false;
+      } else this.sliding = false;
     }
     this._updateBuried(terrain);
     return null;
@@ -106,7 +119,8 @@ class Tank3D extends Tank {
     const moved = Math.hypot(nx - this.x, nz - this.z);
     if (moved < 1e-4) return false;
     const dh = terrain.heightAt(nx, nz) - terrain.heightAt(this.x, this.z);
-    const maxClimb = this.hasUpgrade('treads') ? 4.4 : 2.2;
+    let maxClimb = this.hasUpgrade('treads') ? 4.4 : 2.2;
+    if (terrain.isIce && (terrain.isIce(this.x, this.z) || terrain.isIce(nx, nz))) maxClimb = 0.6;   // no grip on ice
     if (dh > moved * maxClimb) return false;           // too steep
     const cost = moved * this.fuelPerUnit;
     if (this.fuel < cost) return false;

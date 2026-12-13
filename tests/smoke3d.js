@@ -220,6 +220,173 @@ vm.runInContext(`
     assert(p.dead, 'outside EMP not resolved');
   }
 
+  /* --- the weapons shared with the classic game, in 3D --- */
+  {
+    const W = id => ItemCatalog.byId[id];
+    for (const id of ['decoy', 'grapple', 'glacier', 'quake', 'teleport', 'acidrain', 'napalmmirv', 'carpet', 'meteor', 'refund']) {
+      assert(W(id) && WEAPONS.includes(W(id)), id + ' missing from the 3D catalog');
+    }
+    assert(W('emp').name === 'EMP Shell' && W('emp').dmg === 0 && WEAPONS.filter(w => w.id === 'emp').length === 1, '3D EMP not retuned cleanly');
+    const settle = (g, max = 60 * 20) => {
+      g.phase = 'sim';
+      let n = 0;
+      while (n++ < max && (g.projectiles.length || g.hazards.some(h => !h.persistent))) g.update(dt);
+      return n;
+    };
+    const two = () => {
+      const g = flatGame([{ name: 'A', type: 'human' }, { name: 'B', type: 'human' }]);
+      const [A, B] = g.tanks;
+      A.x = 400; A.z = 760; B.x = 760; B.z = 760;
+      g.terrain.scenery = [];
+      for (const t of g.tanks) t.y = g.terrain.heightAt(t.x, t.z);
+      return { g, A, B };
+    };
+
+    // Glacier: frozen ground shrugs off craters, doesn't slide, and a tank on an icy slope slips downhill
+    {
+      const { g, A, B } = two();
+      g.applyGlacier(1000, 200, 760, W('glacier'), A, null);
+      assert(g.terrain.isIce(1000, 760) && g.terrain.isIce(1080, 760) && !g.terrain.isIce(1150, 760), 'glacier freeze radius');
+      const h0 = g.terrain.heightAt(1040, 760);
+      g.applyExplosion(1040, h0, 760, W('missile'), null, {});
+      assert(Math.abs(g.terrain.heightAt(1040, 760) - h0) < 0.01, 'missile cratered the ice');
+      const ser = Terrain3D.deserialize(JSON.parse(JSON.stringify(g.terrain.serialize())));
+      assert(ser.isIce(1000, 760) && !ser.isIce(400, 760), 'ice not saved');
+      // tilt a frozen patch: the tank slides down it
+      const g2 = two();
+      const ter = g2.g.terrain;
+      for (let k = 0; k < ter.h.length; k++) ter.h[k] = 200 + (k % VERTS3D) * CELL3D * 0.3;
+      g2.g.terrain.freeze(760, 760, 110);
+      g2.B.y = ter.heightAt(g2.B.x, g2.B.z);
+      const bx = g2.B.x;
+      for (let i = 0; i < 60; i++) g2.B.updatePhysics(dt, ter);
+      assert(g2.B.x < bx - 20, 'tank did not slide on icy slope: ' + bx + ' -> ' + g2.B.x);
+      assert(!g2.B.drive(1, 0.5, ter) || true, 'drive on ice threw');
+    }
+
+    // Quake: the ground heaves in rings and tanks in range are thrown
+    {
+      const { g, A, B } = two();
+      g.applyQuake(700, 200, 760, W('quake'), A, null);
+      let thrown = false, i = 0;
+      g.phase = 'sim';
+      while (i++ < 120 && g.hazards.some(h => h.kind === 'quake')) { g.update(dt); if (B.falling) thrown = true; }
+      assert(thrown, 'quake did not throw B');
+      let moved = 0;
+      for (let x = 500; x < 940; x += 6) moved = Math.max(moved, Math.abs(g.terrain.heightAt(x, 860) - 200));
+      assert(moved > 8, 'quake left the ground flat: ' + moved);
+      assert(Math.abs(g.terrain.heightAt(1100, 760) - 200) < 1, 'quake reached past its range');
+    }
+
+    // Teleport: the shooter appears where the shell lands (beside a tank it hits; inside the arena if it lands outside)
+    {
+      const { g, A, B } = two();
+      g.applyTeleport(1100, 200, 300, W('teleport'), A, null);
+      assert(Math.abs(A.x - 1100) < 0.01 && Math.abs(A.z - 300) < 0.01 && A.y === g.terrain.heightAt(1100, 300), 'teleport did not move A');
+      g.applyTeleport(B.x, B.cy, B.z, W('teleport'), A, B, 100, 0);
+      assert(Math.hypot(A.x - B.x, A.z - B.z) > A.radius + B.radius, 'teleport landed inside B');
+      const p = new Shell3D(W('teleport'), -300, 150, 600, -50, -10, 0, A, g);
+      p._impactOutside();
+      assert(A.x >= 24 && A.x < 60 && Math.abs(A.z - 600) < 1, 'outside teleport not brought into the arena: ' + A.x + ',' + A.z);
+    }
+
+    // Grapple: tanks in reach are reeled in; the shooter isn't
+    {
+      const { g, A, B } = two();
+      const ax = A.x, d0 = 760 - 660;
+      g.applyGrapple(660, 200, 760, W('grapple'), A, null);
+      settle(g);
+      assert(B.x < 760 - 20 && Math.abs(B.x - 660) < d0, 'grapple did not pull B: ' + B.x);
+      assert(A.x === ax, 'grapple pulled its owner');
+    }
+
+    // Decoy: draws a homing missile, pops in a blast, and never holds the turn up
+    {
+      const { g, A, B } = two();
+      g.spawnDecoy(560, 900, W('decoy'), B);
+      const dec = g.hazards.find(h => h.kind === 'decoy');
+      assert(dec && dec.owner === B && dec.persistent, 'decoy not spawned');
+      const hm = new Shell3D(W('homing'), 450, 320, 840, 120, 0, 40, A, g);
+      hm.escapedOwner = true; hm.age = 1;
+      g.projectiles.push(hm);
+      let hitDecoy = false;
+      g.phase = 'sim';
+      for (let i = 0; i < 400 && g.projectiles.length; i++) { g.update(dt); if (dec.dead) hitDecoy = true; }
+      assert(hitDecoy, 'homing missile ignored the decoy');
+      assert(B.health === 100, 'B hurt while the decoy soaked the missile');
+      g.spawnDecoy(900, 500, W('decoy'), B);
+      g.phase = 'sim'; g.turnIdx = 0;
+      let n = 0;
+      while (g.phase === 'sim' && n++ < 300) g.update(dt);
+      assert(g.phase === 'aim' && g.hazards.some(h => h.kind === 'decoy'), 'decoy held up the turn or vanished');
+    }
+
+    // Acid rain: the cloud drifts and drips on whatever is under it
+    {
+      const { g, A, B } = two();
+      g.applyAcidRain(B.x, 200, B.z + 30, W('acidrain'), A, null);
+      const hp0 = B.health;
+      settle(g, 60 * 8);
+      assert(B.health < hp0 - 10, 'acid rain barely touched B: ' + hp0 + ' -> ' + B.health);
+      assert(!g.hazards.length, 'acid rain left hazards behind');
+    }
+
+    // Carpet bomb: a bomber flies the line of fire dropping its stick; meteor shower: ten meteors
+    {
+      const { g, A, B } = two();
+      g.scheduleCarpet(900, 760, 1, 0, W('carpet'), A);
+      let bombs = 0;
+      const seenB = new Set();
+      g.phase = 'sim';
+      for (let i = 0; i < 60 * 10 && (g.projectiles.length || g.hazards.length); i++) {
+        g.update(dt);
+        for (const p of g.projectiles) if (p.def.id === 'carpet' && !seenB.has(p)) { seenB.add(p); bombs++; assert(Math.abs(p.z - 760) < 1, 'bomb off the line of fire'); }
+      }
+      assert(bombs === 8, 'carpet bombs dropped: ' + bombs);
+      g.scheduleMeteors(W('meteor'), A);
+      const seenM = new Set();
+      g.phase = 'sim';
+      for (let i = 0; i < 60 * 12 && (g.projectiles.length || g.hazards.length); i++) {
+        g.update(dt);
+        for (const p of g.projectiles) if (p.def.special === 'meteorite') seenM.add(p);
+      }
+      assert(seenM.size === 10, 'meteors: ' + seenM.size);
+    }
+
+    // Napalm MIRV: the warheads keep their napalm
+    {
+      const { g, A } = two();
+      const p = new Shell3D(W('napalmmirv'), 600, 400, 760, 100, 10, 0, A, g);
+      p._mirvSplit();
+      const subs = g.projectiles.filter(q => q.isSub);
+      assert(subs.length === 3 && subs.every(q => q.def.special === 'napalm' && q.def.napalmCount === 14), 'napalm MIRV subs');
+    }
+
+    // The Refund: either blows up in the breech or fires a jackpot round
+    {
+      let denied = 0, jackpot = 0;
+      for (let k = 0; k < 16; k++) {
+        const { g, A, B } = two();
+        A.inventory.refund = 1; A.selectedWeapon = 'refund';
+        g.phase = 'aim'; g.turnIdx = 0;
+        g.fire(A);
+        for (let i = 0; i < 60 && g.phase === 'delay'; i++) g.update(dt);
+        if (A.health < 100 && !g.projectiles.length) denied++;
+        else if (g.projectiles.length && g.projectiles[0].def.dmg === W('refund').jackpotDmg) jackpot++;
+        assert(A.ammo('refund') === 0, 'refund not used up');
+      }
+      assert(denied > 0 && jackpot > 0 && denied + jackpot === 16, 'refund outcomes: ' + denied + ' denied / ' + jackpot + ' jackpot');
+    }
+
+    // Shield battery: [X] with a shield up recharges it
+    {
+      const { g, A } = two();
+      A.shield = { hp: 30, max: 100 }; A.inventory.battery = 1;
+      assert(A.activateShield() && A.shield.hp === 80 && A.ammo('battery') === 0, 'battery did not recharge the shield');
+    }
+    console.log('shared weapons in 3D: glacier, quake, teleport, grapple, decoy, acid rain, carpet, meteors, napalm MIRV, refund, battery OK');
+  }
+
   /* --- dirt buries, not lifts --- */
   {
     const g5 = flatGame([{ name: 'D1', type: 'human' }, { name: 'D2', type: 'human' }]);
@@ -580,10 +747,11 @@ vm.runInContext(`
       WeaponSFX3D.update(g.projectiles, null);
       const mine = log.slice(from);
       const has = (ph) => mine.some(e => e[0] === key && e[1] === ph);
-      assert(has('launch'), w.id + ' launch not played');
+      // the Refund's denied coin flip goes off in the breech: no launch, the 'special' (meta 0) instead
+      assert(has('launch') || (w.gamble && mine.some(e => e[0] === key && e[1] === 'special' && e[2] === 0)), w.id + ' launch not played');
       if (!has('impact')) missing.push(w.id);
       assert(live.size === 0, w.id + ' left loops running: ' + [...live].map(h => h.kind));
-      if (w.special !== 'railgun') assert(flew, w.id + ' never whistled / rumbled');
+      if (w.special !== 'railgun' && has('launch')) assert(flew, w.id + ' never whistled / rumbled');
       const tier = WeaponSFX3D.SIRENS[w.id];
       if (tier) {
         // countdown: siren wails before the gun fires, the world slows to a crawl, then the shell carries the same siren
@@ -603,11 +771,14 @@ vm.runInContext(`
       }
       if (w.id === 'bouncer') assert(mine.filter(e => e[0] === key && e[1] === 'special').every(e => e[2] >= 1 && e[2] <= 3), 'bouncer meta out of range');
       for (const sp of ['mirv', 'homing', 'laser', 'kinetic', 'singularity']) if (w.id === sp) assert(has('special'), sp + ' special not played');
-      if (w.special === 'roller') assert(mine.some(e => e[1] === 'roller') || mine.some(e => e[0] === 'stop' && e[1] === 'roller'), 'roller never rolled');
+      // (unless it landed straight on the target, which doesn't roll)
+      if (w.special === 'roller') assert(mine.some(e => e[1] === 'roller') || mine.some(e => e[0] === 'stop' && e[1] === 'roller') || v.health < 100 || !v.alive, 'roller never rolled');
       g.phase = 'aim';
     }
     assert(missing.length <= 2, 'impacts not played for ' + missing);
     // a shell flying off the map takes its whistle and siren with it
+    // (on a fresh field: the loop above teleported, quaked and froze the old one)
+    g.startRound();
     s.alive = true; v.alive = true; s.inventory.thermo = 5; s.selectedWeapon = 'thermo';
     g.phase = 'aim'; g.turnIdx = 0; g.awaitingConfirm = false;
     s.azimuth = V3.bearing(MAP3D / 2, MAP3D / 2, s.x, s.z); s.angle = 45; s.power = 100;

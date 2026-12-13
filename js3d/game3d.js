@@ -356,6 +356,21 @@ class Game3D {
     this.phase = 'sim';
     this.settleTimer = 0;
     this.terrainWait = 0;
+    // The Refund: a coin flip between a jackpot round and a shell that goes off in the breech
+    let firedDef = def;
+    if (def.gamble) {
+      const m0 = tank.muzzle(0);
+      if (Math.random() < 0.5) {
+        FX3D.addBubble(tank.x, tank.y + 56, tank.z, 'Refund DENIED.', 2.2, { follow: tank, color: '#ff9090' });
+        WeaponSFX3D.special(def, m0.x, m0.y, m0.z, 0);
+        this.applyExplosion(m0.x, m0.y, m0.z, { id: def.id, name: def.name, dmg: def.selfDmg || 45, radius: def.radius }, tank, { direct: tank });
+        this._event('shot', { shell: null, tank });
+        return;
+      }
+      firedDef = Object.assign({}, def, { dmg: def.jackpotDmg || 90, jackpot: true });
+      FX3D.addBubble(tank.x, tank.y + 56, tank.z, 'JACKPOT ROUND!', 2.2, { follow: tank, color: '#7dff9a' });
+      WeaponSFX3D.special(def, m0.x, m0.y, m0.z, 1);
+    }
     {
       const m0 = tank.muzzle(0);
       if (!WeaponSFX3D.launch(def, m0.x, m0.y, m0.z)) {
@@ -369,7 +384,7 @@ class Game3D {
     let first = null;
     for (const off of offsets) {
       const m = tank.muzzle(off);
-      const p = new Shell3D(def, m.x, m.y, m.z, m.dx * speed, m.dy * speed, m.dz * speed, tank, this);
+      const p = new Shell3D(firedDef, m.x, m.y, m.z, m.dx * speed, m.dy * speed, m.dz * speed, tank, this);
       this.projectiles.push(p);
       if (!first) first = p;
       FX3D.ring(m.x, m.y, m.z, 20, 0.22, '#ffe9a0', false);
@@ -424,8 +439,18 @@ class Game3D {
       const isDirect = (direct === t) || d < r * 0.35;
       if (dmg > 0) this.damageTank(t, dmg, owner, isDirect);
     }
+    this._popDecoys(x, y, z, r, def.dmg || 0);
     this._checkDeaths(owner);
     this._event('explosion', { x, y, z, r, nuclear: !!def.nuclear, isSub });
+  }
+
+  /** Decoys are physical: a blast close enough bursts them. */
+  _popDecoys(x, y, z, r, dmg) {
+    for (const hz of this.hazards) {
+      if (hz.kind !== 'decoy' || hz.dead) continue;
+      const d = V3.dist(x, y, z, hz.x, hz.cy, hz.z);
+      if (d < r + 16) hz.hit(Math.max(dmg, 10) * Utils.clamp(1 - d / (r + 16), 0.2, 1), this);
+    }
   }
 
   /**
@@ -507,6 +532,7 @@ class Game3D {
       const rad = Utils.lerp(radFar, radNear, frac);
       if (rad > 0) this.damageTank(t, rad, owner, false, false, true);
     }
+    this._popDecoys(x, y, z, r, def.dmg || 0);
     this._checkDeaths(owner);
     this._event('explosion', { x, y, z, r, nuclear: true });
   }
@@ -544,12 +570,12 @@ class Game3D {
     this._event('explosion', { x, y, z, r: 40 });
   }
 
-  applyNapalm(x, y, z, owner) {
+  applyNapalm(x, y, z, owner, count = 30) {
     Replay3D.noteBlast();
     if (!WeaponSFX3D.impact('napalm', x, y, z, 0.4)) Audio3D.explosion(x, y, z, 0.45, { kind: 'napalm' });
     FX3D.addShake(5);
     FX3D.light(x, y + 10, z, '#ff8a20', 8, 300, 1.2);
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < count; i++) {
       const a = Math.random() * TAU;
       const up = Utils.rand(0.25, 0.9);
       const sp = Utils.rand(40, 230);
@@ -572,6 +598,127 @@ class Game3D {
   scheduleMaser(x, y, z, def, owner) {
     this.hazards.push(new MaserStrike3D(x, y, z, def, owner));
     if (!WeaponSFX3D.special(def, x, y, z)) Audio3D.maser(x, y, z);
+  }
+
+  /* ---------- the weapons shared with the classic game ---------- */
+
+  /** Glacier Bomb: a small blast, then the ground around it freezes solid and slick for the rest of the round. */
+  applyGlacier(x, y, z, def, owner, direct) {
+    this.applyExplosion(x, y, z, def, owner, { direct });
+    const R = def.freezeHalf || 110;
+    if (!this.terrain.inBounds(x, z)) return;
+    this.terrain.freeze(x, z, R);
+    FX3D.ring(x, y + 2, z, R, 0.7, '#bfe8ff', true);
+    FX3D.ring(x, y + 10, z, R * 0.6, 0.45, '#ffffff', false);
+    FX3D.light(x, y + 30, z, '#bfe8ff', 6, R * 4, 0.6);
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * TAU, rr = Math.sqrt(Math.random()) * R;
+      const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+      if (!this.terrain.inBounds(px, pz)) continue;
+      FX3D.spawn({
+        x: px, y: this.terrain.heightAt(px, pz) + Utils.rand(0, 6), z: pz,
+        vx: Utils.rand(-20, 20), vy: Utils.rand(20, 90), vz: Utils.rand(-20, 20),
+        life: Utils.rand(0.5, 1.2), size: Utils.rand(2, 4), color: Utils.choice(['#dff4ff', '#ffffff', '#a8dcff']), grav: 0.25, kind: 'spark',
+      });
+    }
+    // frozen trees: their fires go out
+    for (const o of this.terrain.scenery) if (o.fire > 0 && Math.hypot(o.x - x, o.z - z) < R) o.fire = 0;
+    for (const t of this.tanks) {
+      if (t.alive && this.terrain.isIce(t.x, t.z)) FX3D.addBubble(t.x, t.y + 50, t.z, Utils.choice(['Brrr!', 'Ice? Really?', 'No grip!']), 2, { follow: t, color: '#bfe8ff' });
+    }
+  }
+
+  /** Quake Charge: a small blast, then a shockwave rolls out, heaving the ground and throwing tanks. */
+  applyQuake(x, y, z, def, owner, direct) {
+    this.applyExplosion(x, y, z, def, owner, { direct });
+    if (!this.terrain.inBounds(x, z)) return;
+    this.hazards.push(new QuakeWave3D(x, y, z, def, owner));
+    FX3D.ring(x, y + 2, z, def.quakeRange || 260, 0.7, 'rgba(200,170,120,0.9)', true);
+    FX3D.addShake(26);
+    if (!WeaponSFX3D.special(def, x, y, z)) Audio3D.explosion(x, y, z, 0.8, { kind: 'quake' });
+  }
+
+  /** Teleporter Round: the shooter reappears where the shell landed. */
+  applyTeleport(x, y, z, def, owner, direct, vx = 0, vz = 0) {
+    Replay3D.noteBlast();
+    if (!owner || !owner.alive) return;
+    const m = 24;
+    let nx = x, nz = z;
+    if (direct) {
+      // landed on a tank: step back out of it, along the way the shell came in
+      const hl = Math.hypot(vx, vz) || 1;
+      const back = direct.radius + owner.radius + 6;
+      nx = direct.x - vx / hl * back; nz = direct.z - vz / hl * back;
+    }
+    nx = Utils.clamp(nx, m, MAP3D - m); nz = Utils.clamp(nz, m, MAP3D - m);
+    const from = { x: owner.x, y: owner.cy, z: owner.z };
+    this._teleportFx(from.x, from.y, from.z);
+    owner.x = nx; owner.z = nz;
+    owner.y = this.terrain.heightAt(nx, nz);
+    owner.vy = 0; owner.falling = false; owner.chuteActive = false;
+    owner._updateBuried(this.terrain);
+    owner.lastImpact = { x: nx, y: owner.y, z: nz };
+    // whatever stood where it arrives is shoved aside
+    this._blastScenery(nx, owner.y + 8, nz, 12);
+    this._teleportFx(nx, owner.cy, nz);
+    if (!WeaponSFX3D.impact(def, nx, owner.cy, nz, 0.2)) Audio3D.laser(nx, owner.cy, nz);
+    FX3D.addBubble(nx, owner.y + 50, nz, Utils.choice(['Ta-da!', 'Surprise!', 'Did I leave the stove on?', 'Beam me down.']), 2.2, { follow: owner, color: '#d9b8ff' });
+    this._event('teleport', { tank: owner, from });
+    this._event('explosion', { x: nx, y: owner.y, z: nz, r: 20 });
+  }
+
+  _teleportFx(x, y, z) {
+    FX3D.ring(x, y, z, 34, 0.45, '#bf8fff', false);
+    FX3D.ring(x, y - 6, z, 28, 0.5, '#e0c8ff', true);
+    FX3D.light(x, y + 10, z, '#bf8fff', 7, 260, 0.5);
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * TAU, rr = Utils.rand(2, 16);
+      FX3D.spawn({
+        x: x + Math.cos(a) * rr, y: y + Utils.rand(-10, 30), z: z + Math.sin(a) * rr,
+        vx: Math.cos(a) * 20, vy: Utils.rand(30, 140), vz: Math.sin(a) * 20,
+        life: Utils.rand(0.35, 0.8), size: Utils.rand(2, 4), color: Utils.choice(['#d9b8ff', '#ffffff', '#9f7fff']), grav: -0.1, kind: 'spark',
+      });
+    }
+  }
+
+  /** Acid Rain Shell: a small blast and a drifting cloud of corrosive rain. */
+  applyAcidRain(x, y, z, def, owner, direct) {
+    this.applyExplosion(x, y, z, def, owner, { direct });
+    this.hazards.push(new AcidStorm3D(x, Math.max(y, SEA3D), z, def, owner));
+    this._event('explosion', { x, y, z, r: 70, hold: 3.6, wide: true });
+  }
+
+  /** Grappling Shot: a small blast; every other tank in reach is reeled in toward it. */
+  applyGrapple(x, y, z, def, owner, direct) {
+    this.applyExplosion(x, y, z, def, owner, { direct });
+    const tug = new GrappleTug3D(x, y, z, def, owner, this);
+    if (tug.count) this.hazards.push(tug);
+    FX3D.ring(x, y + 2, z, (def.pullRadius || 150) * 0.8, 0.4, '#ffd54f', true);
+    WeaponSFX3D.special(def, x, y, z, tug.count);
+  }
+
+  scheduleCarpet(x, z, vx, vz, def, owner) {
+    if (Math.hypot(vx, vz) < 1) { vx = x - MAP3D / 2 || 1; vz = z - MAP3D / 2; }
+    this.hazards.push(new CarpetPlane3D(x, z, vx, vz, def, owner, this));
+    this._event('explosion', { x, y: this.terrain.heightAt(Utils.clamp(x, 0, MAP3D), Utils.clamp(z, 0, MAP3D)), z, r: 110, hold: 3.4, wide: true });
+  }
+
+  scheduleMeteors(def, owner) {
+    this.hazards.push(new MeteorStorm3D(def, owner));
+    FX3D.addShake(4);
+    this._event('explosion', { x: MAP3D / 2, y: 120, z: MAP3D / 2, r: 260, hold: 4.2, wide: true });
+  }
+
+  /** Decoy Tank: an inflatable lookalike pops up where the shell landed. */
+  spawnDecoy(x, z, def, owner) {
+    Replay3D.noteBlast();
+    const d = new Decoy3D(x, z, owner, this);
+    this.hazards.push(d);
+    this.terrain.clearSceneryNear(d.x, d.z, 10);
+    FX3D.ring(d.x, d.y + 2, d.z, 26, 0.4, '#e8d9a0', true);
+    FX3D.smokePuff(d.x, d.y + 6, d.z, 'rgba(230,220,180,0.45)', 16);
+    if (!WeaponSFX3D.impact(def, d.x, d.y, d.z, 0.1)) Audio3D.pop(d.x, d.y, d.z);
+    this._event('explosion', { x: d.x, y: d.y, z: d.z, r: 12 });
   }
 
   /* ---------- scenery: blown apart, knocked over, chain reactions ---------- */
@@ -621,7 +768,7 @@ class Game3D {
 
   _predictKill(p) {
     const sp = p.def.special;
-    const instant = !sp || sp === 'homing' || sp === 'railgun' || sp === 'leapfrog' || sp === 'neutron' || sp === 'mirv';
+    const instant = !sp || sp === 'homing' || sp === 'railgun' || sp === 'leapfrog' || sp === 'neutron' || sp === 'mirv' || sp === 'meteorite';
     if (!instant || p.rolling || p.dead) return null;
     if (sp === 'mirv' && !p.split && !p.isSub && p.vy > 0) return null;
     const ter = this.terrain;
@@ -1051,7 +1198,8 @@ class Game3D {
         Replay3D.frame(this);
         // let a mushroom cloud bloom before the camera moves on
         const fxBusy = FX3D.mushrooms.some(m => m.age < m.life * 0.5);
-        const action = this.projectiles.length > 0 || this.hazards.length > 0 || anyFalling || fxBusy ||
+        const liveHazards = this.hazards.some(h => !h.persistent);   // decoys stay up between turns
+        const action = this.projectiles.length > 0 || liveHazards || anyFalling || fxBusy ||
           this._pendingBlasts.length > 0 || (this.killcam && this.killcam.stage !== 'out');
         if (action) { this.settleTimer = 0; this.terrainWait = 0; }
         else if (terrainMoving && (this.terrainWait += dt) < 3.5) this.settleTimer = 0;

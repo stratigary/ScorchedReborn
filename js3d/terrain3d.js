@@ -38,6 +38,7 @@ class Terrain3D {
     this.h = new Float32Array(n);
     this.soot = new Float32Array(n);
     this.floor = new Float32Array(n).fill(BEDROCK3D);
+    this.ice = new Uint8Array(n);   // Glacier Bomb: frozen samples are slick and blast-proof
     this.version = 0;          // bumps on every edit (renderer / minimap cache key)
     this.dirtyRect = null;     // {i0,j0,i1,j1} pending for the renderer
     this._relaxRect = null;    // region where landslides may still be active
@@ -577,6 +578,74 @@ class Terrain3D {
     this._markDirty(ci - 1, cj - 1, ci + 1, cj + 1);
   }
 
+  /** Glacier Bomb: freeze a disc of ground. Frozen samples can't be cratered or slide, and tanks lose their grip. */
+  freeze(cx, cz, r) {
+    const N = VERTS3D;
+    const R = this._cellRange(cx, cz, r);
+    for (let j = R.j0; j <= R.j1; j++) {
+      const dz = j * CELL3D - cz;
+      for (let i = R.i0; i <= R.i1; i++) {
+        const dx = i * CELL3D - cx;
+        // a slightly ragged rim, not a perfect circle
+        const edge = r * (0.9 + 0.1 * Math.sin(Math.atan2(dz, dx) * 7 + cx));
+        if (dx * dx + dz * dz > edge * edge) continue;
+        const k = j * N + i;
+        this.ice[k] = 1;
+        this.floor[k] = Math.max(this.floor[k], this.h[k]);
+        this.soot[k] *= 0.2;
+      }
+    }
+    this._markDirty(R.i0, R.j0, R.i1, R.j1);
+  }
+
+  isIce(x, z) {
+    const i = Math.round(x / CELL3D), j = Math.round(z / CELL3D);
+    if (i < 0 || j < 0 || i > GRID3D || j > GRID3D) return false;
+    return this.ice[j * VERTS3D + i] === 1;
+  }
+
+  /**
+   * Quake Charge: the shockwave front passing from radius r0 to r1 heaves
+   * the ground into rings that fade out toward `range`. Frozen ground holds.
+   */
+  quakeRing(cx, cz, r0, r1, range) {
+    const N = VERTS3D, h = this.h, fl = this.floor;
+    const R = this._cellRange(cx, cz, r1);
+    let any = false;
+    for (let j = R.j0; j <= R.j1; j++) {
+      const dz = j * CELL3D - cz;
+      for (let i = R.i0; i <= R.i1; i++) {
+        const dx = i * CELL3D - cx;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        if (d < r0 || d >= r1 || d > range) continue;
+        const k = j * N + i;
+        if (this.ice[k]) continue;
+        const wave = Math.sin(d * 0.055) * 22 * (1 - d / range);
+        h[k] = Utils.clamp(h[k] + wave, fl[k], MAX_HEIGHT3D);
+        any = true;
+      }
+    }
+    if (any) this._markDirty(R.i0, R.j0, R.i1, R.j1);
+  }
+
+  /** Trees and barrels caught by a quake front topple at random, away from the epicentre. */
+  quakeScenery(cx, cz, r0, r1, range) {
+    const knocked = [];
+    for (const o of this.scenery) {
+      if (o.st === 2 || o.st === 4 || !(SCENERY_TREES3D.has(o.k) || o.k === 'barrel')) continue;
+      const dx = o.x - cx, dz = o.z - cz, d = Math.hypot(dx, dz);
+      if (d < r0 || d >= r1 || d > range) continue;
+      if (Math.random() > 0.2 + 0.6 * (1 - d / range)) continue;
+      const a = Math.atan2(dz, dx) + Utils.rand(-0.6, 0.6);
+      const amt = Utils.rand(0.5, 1) * SCENERY_FELLED3D;
+      o.tx = Math.cos(a) * amt; o.tz = Math.sin(a) * amt;
+      if (o.st === 0) o.st = 1;
+      knocked.push(o);
+    }
+    if (knocked.length) this.sceneryVersion++;
+    return knocked;
+  }
+
   /**
    * Landslides: neighbouring samples steeper than MAX_DIFF shed soil downhill
    * a little each tick, only inside the region that recently changed.
@@ -597,7 +666,9 @@ class Terrain3D {
     const j0 = Math.max(0, r.j0 - 2), j1 = Math.min(GRID3D, r.j1 + 2);
     let mi0 = Infinity, mj0 = Infinity, mi1 = -1, mj1 = -1;
 
+    const ice = this.ice;
     const pair = (ka, kb, ia, ja) => {
+      if (ice[ka] || ice[kb]) return;   // frozen ground neither sheds nor takes soil
       const diff = h[ka] - h[kb];
       let t = 0, from = -1, to = -1;
       if (diff > MAX_DIFF) { t = (diff - MAX_DIFF) * RATE * 0.5; from = ka; to = kb; }
@@ -646,8 +717,11 @@ class Terrain3D {
         break;
       }
     }
+    let iceB64 = null;
+    if (this.ice.some(v => v)) iceB64 = Bin3D.toB64(this.ice);
     return {
       seed: this.seed, grid: GRID3D,
+      ice: iceB64,
       h: Bin3D.toB64(new Uint8Array(hq.buffer)),
       soot: Bin3D.toB64(sq),
       floor: floorB64,
@@ -673,6 +747,10 @@ class Terrain3D {
       const fb = Bin3D.fromB64(data.floor);
       const fq = new Int16Array(fb.buffer.slice(fb.byteOffset, fb.byteOffset + n * 2));
       for (let k = 0; k < n; k++) t.floor[k] = fq[k] / 8;
+    }
+    if (data.ice) {
+      const ib = Bin3D.fromB64(data.ice);
+      for (let k = 0; k < n && k < ib.length; k++) t.ice[k] = ib[k] ? 1 : 0;
     }
     if (Array.isArray(data.scenery)) {
       t.scenery = data.scenery.filter(a => SCENERY_KINDS3D[a[0]]).map(a => ({

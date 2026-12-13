@@ -284,7 +284,8 @@ class HUD3D {
     ctx.fillText(`◈ ${def.name}  ${ammo === Infinity ? '∞' : 'x' + ammo}`, px, py + 122);
     if (t.shield) {
       ctx.fillStyle = '#9fe8ff';
-      ctx.fillText(`SHIELD ${Math.round(t.shield.hp)}`, px + 230, py + 122);
+      const bat = t.ammo('battery');
+      ctx.fillText(`SHIELD ${Math.round(t.shield.hp)}${bat > 0 && t.shield.hp < t.shield.max ? '  [X] battery x' + bat : ''}`, px + 230, py + 122);
     }
     if (ls) {
       ctx.fillStyle = '#ffc14a';
@@ -507,7 +508,7 @@ class HUD3D {
     ctx.globalAlpha = a;
     ctx.font = '12px "Lucida Console", Monaco, monospace';
     ctx.textAlign = 'center';
-    const text = '←/→ turret · ↑/↓ elevation · R/F power · SHIFT fine · SPACE fire · W/S drive · A/D steer · Q/E weapon · X shield · C camera · V replay · ESC pause';
+    const text = '←/→ turret · ↑/↓ elevation · R/F power · SHIFT fine · SPACE fire · W/S drive · A/D steer · Q/E weapon · X shield/battery · C camera · V replay · ESC pause';
     const w = ctx.measureText(text).width + 24;
     ctx.fillStyle = 'rgba(4,8,14,0.7)';
     ctx.fillRect(800 - w / 2 - 110, 900 - 34, w, 24);

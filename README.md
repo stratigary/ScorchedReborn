@@ -33,10 +33,11 @@ python3 -m http.server 8000
 `3d.html` (or **PLAY IN 3D** on the 2D menu) plays the same game on a 3D
 battlefield: a 1536×1536 deformable heightfield with spherical craters,
 dirt mounds, fissures and landslides; aiming in bearing *and* elevation; a 2D
-wind vector that pushes shells sideways; and all 18 weapons rebuilt in 3D
+wind vector that pushes shells sideways; and every weapon rebuilt in 3D
 (MIRV fans, vortex pulls, orbital MASER and rod strikes, mushroom clouds,
-the map-wide neutron pulse), plus one only the 3D mode has: the **EMP Shell**
-($3,500, level 2). It does no damage and digs no crater, but every tank within
+the map-wide neutron pulse, and the newer arsenal described below). The 3D
+game has its own take on the EMP, the **EMP Shell** ($3,500, level 2), in
+place of the 2D game's EMP Burst. It does no damage and digs no crater, but every tank within
 130 units (yours too, if you're that close) loses its shield, its magnetic
 field goes dead, and its next turn is *shorted*: no driving, no shield, no
 trajectory preview or reticle, the bearing and elevation readouts drift, the
@@ -45,6 +46,36 @@ bots aim three times worse; serious bots buy EMPs and use them on enemies
 hiding behind shields. It reuses the 2D game's items, shop, XP, sayings,
 audio and AI profiles; the bots search bearing, elevation and power and correct
 for crosswind. Saves are kept separate from the 2D game's.
+
+The newer weapons work like this in 3D:
+
+- **Decoy Tank**: an inflatable tank in your colours pops up where the shell
+  lands. Homing missiles prefer it, bots can't tell it from the real thing
+  (they shoot at it and put up their own off to one side), and any solid hit
+  or nearby blast bursts it. It stays up between turns.
+- **Grappling Shot**: a small blast; cables shoot out to every other tank
+  within 150 units and reel them toward the hook.
+- **Glacier Bomb**: a small blast, then a disc of ground freezes for the rest
+  of the round. Ice can't be cratered and doesn't slide, tanks on an icy slope
+  slip downhill and can barely climb it.
+- **Quake Charge**: a small blast, then a shockwave rolls out 260 units,
+  heaving the ground into rings, toppling trees and throwing tanks into the air.
+- **Teleporter Round**: you reappear where the shell lands (beside a tank it
+  hits, at the arena's edge if it lands outside).
+- **Acid Rain Shell**: a sickly green cloud drifts downwind for four seconds,
+  raining drops that eat the ground and chip at any tank underneath.
+- **Napalm MIRV**: splits at the apex into three warheads that each splash napalm.
+- **Carpet Bomb**: a bomber flies in along your line of fire and lays eight
+  bombs across the mark.
+- **Meteor Shower**: ten meteors streak down anywhere on the map.
+- **The Refund**: a coin flip: a triple-damage jackpot round, or it goes off in
+  the barrel.
+- **Shield Battery** (utility): press X with a shield up to recharge it by 50.
+
+The camera pulls back for the bomber, the acid cloud and the meteor shower
+instead of chasing single bombs. The newer weapons have their own sounds too,
+built in `js3d/weaponsfx3d.js` from `sfx.js`'s own building blocks (sfx.js
+itself is unchanged).
 
 The arena sits inside a much larger world: the ground carries on past the
 battlefield edge into themed landscapes (forested ranges and a coastline,
@@ -96,9 +127,11 @@ down. **3D audio** (menu or pause screen) picks *Headphones*, which uses HRTF
 so sounds come from above, behind and around you, or *Speakers*, plain stereo.
 
 Weapons are voiced by `sfx.js`, a hybrid sample + procedural engine: each of
-the 18 weapons has its own launch, special moment (bouncer bounces, leapfrog
+its 18 weapons has its own launch, special moment (bouncer bounces, leapfrog
 hops, the MIRV split, homing lock-on, orbital strikes and rods being called
-in, the singularity opening) and impact. Shells whistle as they rise and fall,
+in, the singularity opening) and impact, and the newer weapons get voices in
+the same style (the grapple's winch, the quake's rumble, the bomber's drone,
+the sky tearing open for the meteors, the Refund's ka-ching or sad trombone). Shells whistle as they rise and fall,
 the roller rumbles with its speed, and an air-raid siren sounds while a nuke is
 in the air, cut off right before it lands. Firing a nuke starts a launch
 countdown first (2–3.5 s, longer for bigger bombs): the siren winds up, the
@@ -135,7 +168,7 @@ missing). Both folders need the game served over http (see Play).
 | W / S | Drive forward / back (costs fuel) |
 | A / D | Turn the hull |
 | Q / E / Tab | Cycle weapons |
-| X | Activate shield |
+| X | Activate shield (again with a shield up: recharge it from a Shield Battery) |
 | C | Cycle camera: aim, orbit, overview |
 | V | Instant replay of the last shot (V, Space or Esc to skip) |
 | G | Once every human is out: fast forward the computers (1× → 3× → 6×) |
@@ -155,14 +188,16 @@ missing). Both folders need the game served over http (see Play).
   Cyberpunk Grid (scrolling binary rain, perspective grid), and Toxic Badlands —
   each with its own sky, celestial bodies, weather particles, soil fills and
   procedural textures.
-- **18 weapons** — missiles, baby/tactical/thermonuclear nukes (full white-out
+- **29 weapons** — missiles, baby/tactical/thermonuclear nukes (full white-out
   flash + camera shake), the **Neutron Bomb** (the granddaddy: a fire
   confirmation prompt, then a battlefield-wide radiation pulse that pierces
   energy shields), MIRVs that split into three at apex, orbital MASER strikes
   (marker shell + space beam), rolling napalm droplets
   that melt terrain, singularity vortices, kinetic rods from orbit, wind-immune
   railguns, dirt bombs, bouncers, rollers, homing missiles, leapfrogs, fissure
-  charges — plus shields, parachutes, fuel packs, magnetic deflector shields,
+  charges, and the newer arsenal: Decoy Tank, Grappling Shot, Glacier Bomb,
+  Quake Charge, Teleporter Round, Acid Rain Shell, Napalm MIRV, EMP Burst,
+  Carpet Bomb, Meteor Shower and The Refund — plus shields, shield batteries, parachutes, fuel packs, magnetic deflector shields,
   engine/tread upgrades, target computers and tank skins.
 - **Progression** — persistent XP & levels (damage, direct hits, kills, survival)
   with level-gated shop items (Lv 1–5). Bots earn XP and respect the same gates.
