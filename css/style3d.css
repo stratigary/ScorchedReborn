@@ -1,0 +1,38 @@
+/* ===== Scorched Reborn 3D: layers on top of style.css ===== */
+#gl, #hud { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; display: block; }
+#gl { background: #000; cursor: grab; }
+#gl:active { cursor: grabbing; }
+#hud { pointer-events: none; }
+
+/* menus float over the live 3D scene instead of a solid wash */
+.mode-3d .overlay { background: radial-gradient(ellipse at center, rgba(2,4,8,0.35) 0%, rgba(2,4,8,0.78) 100%); }
+.mode-3d #shop.overlay, .mode-3d #pause.overlay { background: rgba(2,4,8,0.72); }
+.mode-3d .panel { backdrop-filter: blur(4px); }
+
+.title-3d {
+  display: inline-block; margin-left: 14px; padding: 0 10px;
+  font-size: 34px; vertical-align: 10px; letter-spacing: 2px;
+  color: #08121f; background: linear-gradient(135deg, #7fd4ff, #39ff6a);
+  border-radius: 6px; text-shadow: none;
+  box-shadow: 0 0 22px rgba(127,212,255,0.6);
+  transform: perspective(200px) rotateY(-14deg);
+}
+.btn-link { text-decoration: none; display: inline-block; }
+.pause-panel select { background: #0b1220; border: 1px solid var(--border); color: var(--text); padding: 6px 8px; border-radius: 4px; font-family: inherit; }
+#webgl-error a { color: var(--neon); }
+
+/* custom sounds found in sounds/ */
+.snd-status { font-size: 11px; opacity: 0.7; letter-spacing: 0.02em; }
+
+/* spectating once every human is out: fast forward / skip */
+#spectate {
+  position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%);
+  display: flex; gap: 10px; align-items: center; padding: 8px 12px;
+  background: rgba(4,8,16,0.72); border: 1px solid var(--border); border-radius: 8px;
+  backdrop-filter: blur(4px); z-index: 5;
+}
+#spectate.hidden { display: none; }
+#spectate .btn { margin: 0; padding: 8px 14px; font-size: 14px; }
+#spectate .btn.on { border-color: var(--neon); color: var(--neon); box-shadow: 0 0 12px rgba(57,255,106,0.35); }
+#spectate .spec-label { color: #ff8a7a; font-size: 13px; letter-spacing: 2px; margin-right: 4px; }
+#spectate kbd { font-family: inherit; font-size: 11px; opacity: 0.6; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; margin-left: 4px; }

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scorched Reborn 3D — Artillery Battle</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style3d.css">
+</head>
+<body class="mode-3d">
+<div id="game-wrap">
+  <canvas id="gl"></canvas>
+  <canvas id="hud"></canvas>
+  <div id="webgl-error" class="overlay hidden">
+    <div class="panel"><h2>WebGL unavailable</h2><p class="confirm-msg">Your browser couldn't start 3D graphics. Try another browser, enable hardware acceleration, or play the <a href="index.html">classic 2D game</a>.</p></div>
+  </div>
+
+  <!-- ============ MAIN MENU ============ -->
+  <div id="menu" class="overlay">
+    <div class="panel menu-panel">
+      <h1 class="title">SCORCHED<span class="title-accent">REBORN</span><span class="title-3d">3D</span></h1>
+      <p class="tagline">Turn-based artillery in three dimensions. Mind the wind — from every direction.</p>
+
+      <div id="player-slots"></div>
+
+      <div class="menu-options">
+        <label class="opt">Rounds
+          <select id="opt-rounds">
+            <option value="3">3</option>
+            <option value="6" selected>6</option>
+            <option value="9">9</option>
+            <option value="12">12</option>
+          </select>
+        </label>
+        <label class="opt">Start cash
+          <select id="opt-cash">
+            <option value="5000">$5,000</option>
+            <option value="10000" selected>$10,000</option>
+            <option value="25000">$25,000</option>
+            <option value="50000">$50,000</option>
+            <option value="unlimited">Unlimited</option>
+          </select>
+        </label>
+        <label class="opt">Weather
+          <select id="opt-weather">
+            <option value="calm">Calm</option>
+            <option value="windy">Windy</option>
+            <option value="random" selected>Random</option>
+            <option value="wtf">WTF</option>
+          </select>
+        </label>
+        <label class="opt">Game Mode
+          <select id="opt-mode">
+            <option value="standard" selected>Standard</option>
+            <option value="behemoth">Boss: The Behemoth</option>
+            <option value="windstorm">Challenge: Wind Storm</option>
+          </select>
+        </label>
+        <label class="opt">Graphics
+          <select id="opt-quality">
+            <option value="high" selected>High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </label>
+        <label class="opt">3D audio
+          <select id="opt-audio">
+            <option value="hrtf" selected>Headphones (HRTF)</option>
+            <option value="stereo">Speakers (stereo)</option>
+          </select>
+        </label>
+        <div class="opt snd-status" id="opt-snd-status"></div>
+        <label class="opt"><input type="checkbox" id="opt-nolevels"> Unlock everything (no level system)</label>
+        <label class="opt"><input type="checkbox" id="opt-sound" checked> Sound &amp; music</label>
+      </div>
+
+      <div class="menu-buttons">
+        <button id="btn-start" class="btn btn-primary">START BATTLE</button>
+        <button id="btn-resume" class="btn hidden">RESUME SAVED MATCH</button>
+        <a href="index.html" class="btn btn-link">CLASSIC 2D</a>
+      </div>
+
+      <div class="help">
+        <b>Aim:</b> ←/→ turret &nbsp;·&nbsp; ↑/↓ elevation &nbsp;·&nbsp; R/F power &nbsp;·&nbsp; hold SHIFT for fine control
+        &nbsp;·&nbsp; SPACE fire (hold to charge)<br>
+        <b>Move:</b> W/S drive &nbsp;·&nbsp; A/D steer &nbsp;·&nbsp; <b>Gear:</b> Q/E weapon &nbsp;·&nbsp; X shield / battery
+        &nbsp;·&nbsp; <b>View:</b> C camera mode &nbsp;·&nbsp; mouse drag / wheel &nbsp;·&nbsp; ESC pause
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ SHOP ============ -->
+  <div id="shop" class="overlay hidden">
+    <div class="panel shop-panel">
+      <div class="shop-header">
+        <div>
+          <h2 id="shop-player" class="shop-player-name">Player 1</h2>
+          <div class="shop-stats">
+            <span id="shop-cash" class="cash">$0</span>
+            <span id="shop-level" class="lvl">Lv 1</span>
+            <div class="xpbar"><div id="shop-xpfill" class="xpbar-fill"></div></div>
+          </div>
+        </div>
+        <div class="shop-round" id="shop-round">Next: Round 2</div>
+      </div>
+
+      <div class="shop-tabs">
+        <button class="tab active" data-tab="weapons">WEAPONS</button>
+        <button class="tab" data-tab="utilities">UTILITIES</button>
+        <button class="tab" data-tab="upgrades">UPGRADES</button>
+        <button class="tab" data-tab="skins">SKINS</button>
+      </div>
+
+      <div id="shop-items" class="shop-items"></div>
+
+      <div class="shop-footer">
+        <div id="shop-standings" class="standings"></div>
+        <button id="btn-shop-done" class="btn btn-primary">DONE ▸</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PAUSE ============ -->
+  <div id="pause" class="overlay hidden">
+    <div class="panel pause-panel">
+      <h2>PAUSED</h2>
+      <button id="btn-pause-resume" class="btn btn-primary">RESUME</button>
+      <label class="opt"><input type="checkbox" id="pause-sound"> Sound &amp; music</label>
+      <label class="opt">Graphics
+        <select id="pause-quality">
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+      </label>
+      <label class="opt">3D audio
+        <select id="pause-audio">
+          <option value="hrtf">Headphones (HRTF)</option>
+          <option value="stereo">Speakers (stereo)</option>
+        </select>
+      </label>
+      <div class="opt snd-status" id="pause-snd-status"></div>
+      <label class="opt slider-opt">MUSIC
+        <input type="range" id="pause-music" min="0" max="100" step="1">
+        <span id="pause-music-val" class="slider-val">50</span>
+      </label>
+      <label class="opt slider-opt">EFFECTS
+        <input type="range" id="pause-sfx" min="0" max="100" step="1">
+        <span id="pause-sfx-val" class="slider-val">100</span>
+      </label>
+      <label class="opt slider-opt" title="Wind, sandstorms, rain, snow and falling code, on their own">WEATHER
+        <input type="range" id="pause-weather" min="0" max="100" step="1">
+        <span id="pause-weather-val" class="slider-val">100</span>
+      </label>
+      <button id="btn-save-quit" class="btn">SAVE &amp; QUIT TO MENU</button>
+      <div class="help pause-help">
+        <b>Controls</b><br>
+        ←/→ &nbsp;rotate turret · ↑/↓ &nbsp;elevation<br>
+        R/F &nbsp;power (1–100) · SHIFT &nbsp;fine adjust<br>
+        SPACE &nbsp;fire — hold to charge<br>
+        W/S &nbsp;drive · A/D &nbsp;steer hull<br>
+        Q/E/Tab &nbsp;cycle weapons · X &nbsp;shield (again: battery recharge)<br>
+        C &nbsp;camera: aim / orbit / overview<br>
+        G / N &nbsp;when you're out: speed up / skip<br>
+        Mouse drag &nbsp;orbit · wheel &nbsp;zoom · ESC pause
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ SPECTATING: the humans are out ============ -->
+  <div id="spectate" class="hidden">
+    <span class="spec-label">YOU'RE OUT</span>
+    <button id="btn-ff" class="btn">&#9193; FAST FORWARD <span id="ff-speed">1&times;</span> <kbd>G</kbd></button>
+    <button id="btn-skip" class="btn">&#9197; SKIP TO ROUND END <kbd>N</kbd></button>
+  </div>
+
+  <!-- ============ FIRE CONFIRMATION ============ -->
+  <div id="confirm" class="overlay hidden">
+    <div class="panel confirm-panel">
+      <h2 id="confirm-title">⚠ NEUTRON BOMB ⚠</h2>
+      <p id="confirm-msg" class="confirm-msg"></p>
+      <div class="confirm-buttons">
+        <button id="btn-confirm-cancel" class="btn">STAND DOWN</button>
+        <button id="btn-confirm-fire" class="btn btn-danger">FIRE ANYWAY</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER ============ -->
+  <div id="gameover" class="overlay hidden">
+    <div class="panel gameover-panel">
+      <h2 id="go-title">VICTORY</h2>
+      <div id="go-standings" class="standings big"></div>
+      <button id="btn-go-menu" class="btn btn-primary">BACK TO MENU</button>
+    </div>
+  </div>
+</div>
+
+<!-- vendored, prebuilt Three.js (no network, no build step needed) -->
+<script src="vendor/three.bundle.min.js"></script>
+<!-- shared with the classic game -->
+<script src="js/utils.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/sayings.js"></script>
+<script src="js/items.js"></script>
+<script src="js/themes.js"></script>
+<script src="js/tank.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/persistence.js"></script>
+<script src="js/shop.js"></script>
+<!-- 3D mode -->
+<!-- hybrid sample + procedural weapon sound engine (window.HybridTankSFX); samples in audio/ -->
+<script src="sfx.js"></script>
+<script src="js3d/core3d.js"></script>
+<script src="js3d/terrain3d.js"></script>
+<script src="js3d/fx3d.js"></script>
+<script src="js3d/sounds3d.js"></script>
+<script src="js3d/audio3d.js"></script>
+<script src="js3d/weaponsfx3d.js"></script>
+<script src="js3d/tank3d.js"></script>
+<script src="js3d/projectile3d.js"></script>
+<script src="js3d/ai3d.js"></script>
+<script src="js3d/game3d.js"></script>
+<script src="js3d/replay3d.js"></script>
+<script src="js3d/render3d.js"></script>
+<script src="js3d/render3d-world.js"></script>
+<script src="js3d/render3d-tank.js"></script>
+<script src="js3d/hud3d.js"></script>
+<script src="js3d/main3d.js"></script>
+</body>
+</html>

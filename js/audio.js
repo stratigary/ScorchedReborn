@@ -19,6 +19,7 @@ const AudioEngine = {
   _humOsc: null,
   _humRefs: 0,
   intensity: 0,   // 0..1 dynamic battle intensity
+  spatial: false, // set by the 3D mode: shield sounds are positional there
 
   TEMPO: 112, // BPM
 
@@ -212,12 +213,14 @@ const AudioEngine = {
   },
 
   shieldOn() {
+    if (this.spatial) return;
     this._tone({ type: 'sine', f0: 220, f1: 880, dur: 0.4, gain: 0.18 });
     this.humStart();
   },
 
   /** Shield hum: tremolo-modulated sine. Refcounted across active shields. */
   humStart() {
+    if (this.spatial) return;
     this._humRefs++;
     if (!this.ctx || this._humOsc) return;
     const osc = this.ctx.createOscillator();
@@ -237,6 +240,7 @@ const AudioEngine = {
   },
 
   humStop() {
+    if (this.spatial) return;
     this._humRefs = Math.max(0, this._humRefs - 1);
     if (this._humRefs > 0 || !this._humOsc) return;
     const { osc, lfo, g } = this._humOsc;
