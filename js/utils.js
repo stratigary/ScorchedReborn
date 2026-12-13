@@ -1,7 +1,28 @@
 'use strict';
 /* ===== Global constants & helpers ===== */
 
-const GAME_VERSION = 'v1.2.0'; // shown under the menu title; bump on release
+const GAME_VERSION = 'v1.3.0'; // shown under the menu title; bump on release
+
+/* ===== Economy & shield balance (shared by the 2D and 3D games) ===== */
+const BALANCE = {
+  shieldDmgMult: 1.5,     // every shell hits an energy shield 1.5x as hard as a hull
+  dmgPay: 20,             // $ per point of damage, hull or shield
+  interest: 0.05,         // paid on the war chest at the end of each round
+  survival: 2000,         // round-end pay for still standing...
+  win: 2500,              // ...and for winning the round
+  perRound: 1000,         // both grow by this much every round
+  levelUpCash: 1500,      // one-off bonus on reaching a level: this x the new level
+};
+
+/** Extra survival / win pay in later rounds (round 1 pays the base). */
+function roundBonus(round) { return BALANCE.perRound * Math.max(0, (round || 1) - 1); }
+
+/** Cash for climbing from level `from` to level `to`. */
+function levelUpBonus(from, to) {
+  let cash = 0;
+  for (let l = from + 1; l <= to; l++) cash += BALANCE.levelUpCash * l;
+  return cash;
+}
 
 const W = 1600;            // world / canvas width
 const H = 900;             // world / canvas height

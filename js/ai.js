@@ -349,7 +349,7 @@ function botShop(tank, game) {
     }
     const sh = ItemCatalog.byId.shield;
     if (tank.ammo('shield') < 1 && affordable(sh)) buyW(sh);
-    if ((tank.gatesOff || lvl >= 2) && !tank.predeployShield && tank.cash >= 5500 && Math.random() < 0.5) {
+    if ((tank.gatesOff || lvl >= ItemCatalog.byId.predeploy.level) && !tank.predeployShield && tank.cash >= 5500 && Math.random() < 0.5) {
       tank.cash -= ItemCatalog.byId.predeploy.price;
       tank.predeployShield = true;
     }
@@ -367,10 +367,11 @@ function botShop(tank, game) {
     if (!tank.hasUpgrade(up.id) && affordable(up)) buyU(up);
   }
   const sh = ItemCatalog.byId.shield;
-  while (tank.ammo('shield') < 2 && affordable(sh)) buyW(sh);
+  // one spare shield at most: a wall of shields makes early rounds a slog
+  if (tank.ammo('shield') < 1 && affordable(sh)) buyW(sh);
   const bat = ItemCatalog.byId.battery;
   if (tank.ammo('battery') < 1 && affordable(bat)) buyW(bat);
-  if ((tank.gatesOff || lvl >= 2) && !tank.predeployShield && tank.cash >= ItemCatalog.byId.predeploy.price) {
+  if ((tank.gatesOff || lvl >= ItemCatalog.byId.predeploy.level) && !tank.predeployShield && tank.cash >= ItemCatalog.byId.predeploy.price) {
     tank.cash -= ItemCatalog.byId.predeploy.price;
     tank.predeployShield = true;
   }

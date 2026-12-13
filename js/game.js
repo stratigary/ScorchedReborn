@@ -243,15 +243,15 @@ class Game {
     // round awards + 5% interest on the war chest
     for (const t of this.tanks) {
       if (isFinite(t.cash) && t.cash > 0) {
-        const interest = Math.round(t.cash * 0.05);
+        const interest = Math.round(t.cash * BALANCE.interest);
         t.cash += interest;
         t.stats.earned += interest;
       }
       if (t.alive) {
-        this._award(t, 50, 2000); // survival
+        this._award(t, 50, BALANCE.survival + roundBonus(this.round)); // survival
         t.score += 100;
       }
-      if (winners.includes(t)) { this._award(t, 100, 2500); t.score += 150; }
+      if (winners.includes(t)) { this._award(t, 100, BALANCE.win + roundBonus(this.round)); t.score += 150; }
       if (!this.settings.noLevels) SaveSystem.saveProfile(t.name, t.xp);
     }
     return true;
@@ -699,8 +699,8 @@ class Game {
     if (owner && owner !== victim && !areAllies(owner, victim)) {
       victim.lastDamager = owner;
       if (actual > 0) {
-        owner.cash += actual * 20;
-        owner.stats.earned += actual * 20;
+        owner.cash += actual * BALANCE.dmgPay;
+        owner.stats.earned += actual * BALANCE.dmgPay;
         owner.stats.bigHit = Math.max(owner.stats.bigHit, Math.round(actual));
         owner.score += actual;
         owner.roundDamage += actual;
@@ -708,8 +708,8 @@ class Game {
       }
       // chipping a shield pays too, at half rate — sieges shouldn't be free
       if (absorbed > 0) {
-        owner.cash += Math.round(absorbed * 10);
-        owner.stats.earned += Math.round(absorbed * 10);
+        owner.cash += Math.round(absorbed * BALANCE.dmgPay);
+        owner.stats.earned += Math.round(absorbed * BALANCE.dmgPay);
         owner.score += Math.round(absorbed * 0.5);
         this._award(owner, Math.round(absorbed * 0.5), 0);
       }
@@ -743,8 +743,11 @@ class Game {
     if (this.settings.noLevels) return; // sandbox mode: no XP, no level-ups
     const ups = tank.addXP(xp);
     if (ups > 0) {
+      const bonus = levelUpBonus(tank.level - ups, tank.level);
+      tank.cash += bonus;
+      tank.stats.earned += bonus;
       AudioEngine.levelUp();
-      FX.addBubble(tank.x, tank.y - 70, `LEVEL UP! Lv ${tank.level}`, 2.2, { color: '#7dff9a' });
+      FX.addBubble(tank.x, tank.y - 70, `LEVEL UP! Lv ${tank.level}  +${Utils.money(bonus)}`, 2.4, { color: '#7dff9a' });
       SaveSystem.saveProfile(tank.name, tank.xp);
     }
   }

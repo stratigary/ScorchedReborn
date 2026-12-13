@@ -188,7 +188,7 @@ missing). Both folders need the game served over http (see Play).
   Cyberpunk Grid (scrolling binary rain, perspective grid), and Toxic Badlands —
   each with its own sky, celestial bodies, weather particles, soil fills and
   procedural textures.
-- **29 weapons** — missiles, baby/tactical/thermonuclear nukes (full white-out
+- **30 weapons** — missiles, Heavy Missiles, baby/tactical/thermonuclear nukes (full white-out
   flash + camera shake), the **Neutron Bomb** (the granddaddy: a fire
   confirmation prompt, then a battlefield-wide radiation pulse that pierces
   energy shields), MIRVs that split into three at apex, orbital MASER strikes
@@ -201,6 +201,13 @@ missing). Both folders need the game served over http (see Play).
   engine/tread upgrades, target computers and tank skins.
 - **Progression** — persistent XP & levels (damage, direct hits, kills, survival)
   with level-gated shop items (Lv 1–5). Bots earn XP and respect the same gates.
+- **Economy** — every hit pays $20 per point of damage, shields included, and
+  shells do 1.5× damage to shields, so early shield walls go down in a few
+  missiles instead of a dozen. Survival ($2,000) and win ($2,500) pay grow by
+  $1,000 a round, unspent cash earns 5% interest between rounds, and each
+  level-up pays $1,500 × the new level. Pre-Deploy Shield unlocks at level 3,
+  and the cheap **Heavy Missile** ($600 for 5, 45 damage) fills the gap between
+  the Missile and the Baby Nuke (now 3 to a crate).
   Full match state (scores, levels, inventories, terrain) is saved to
   localStorage for save / resume.
 - **Speech bubbles** — context-appropriate launch quotes with a dramatic beat
