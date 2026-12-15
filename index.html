@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#07090f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>Scorched Reborn — Artillery Battle</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -69,6 +76,10 @@
         <b>Controls:</b> ←/→ aim turret &nbsp;·&nbsp; ↑/↓ power &nbsp;·&nbsp; SHIFT fine aim &nbsp;·&nbsp; A/D drive
         &nbsp;·&nbsp; Q/E weapon &nbsp;·&nbsp; X shield/battery &nbsp;·&nbsp; SPACE fire (hold to charge) &nbsp;·&nbsp; ESC pause
       </div>
+      <div class="help touch-only">
+        <b>Touch:</b> drag on the battlefield — sideways to aim, up/down for power
+        &nbsp;·&nbsp; FINE for precise aim &nbsp;·&nbsp; hold FIRE to charge
+      </div>
     </div>
   </div>
 
@@ -130,6 +141,14 @@
         Q/E/Tab &nbsp;cycle weapons<br>
         X &nbsp;shield / battery recharge · ESC pause
       </div>
+      <div class="help pause-help touch-only">
+        <b>Touch</b><br>
+        drag sideways &nbsp;aim turret<br>
+        drag up / down &nbsp;fire power<br>
+        FINE &nbsp;slow, precise aiming<br>
+        FIRE &nbsp;tap to fire — hold to charge<br>
+        back gesture &nbsp;pause / resume
+      </div>
     </div>
   </div>
 
@@ -156,6 +175,40 @@
   </div>
 </div>
 
+<!-- ============ TOUCH CONTROLS (shown on touch devices during a match) ============ -->
+<div id="touch-controls" class="hidden">
+  <button id="tc-pause" class="tc-btn tc-pause" aria-label="Pause">❚❚</button>
+  <div class="tc-cluster tc-left">
+    <div class="tc-row">
+      <button class="tc-btn" data-key="ArrowLeft" aria-label="Aim left">↶</button>
+      <span class="tc-label">AIM</span>
+      <button class="tc-btn" data-key="ArrowRight" aria-label="Aim right">↷</button>
+    </div>
+    <div class="tc-row">
+      <button class="tc-btn" data-key="ArrowDown" aria-label="Less power">−</button>
+      <span class="tc-label">PWR</span>
+      <button class="tc-btn" data-key="ArrowUp" aria-label="More power">+</button>
+    </div>
+    <div class="tc-row">
+      <button class="tc-btn" data-key="KeyA" aria-label="Drive left">◀</button>
+      <span class="tc-label">DRIVE</span>
+      <button class="tc-btn" data-key="KeyD" aria-label="Drive right">▶</button>
+    </div>
+  </div>
+  <div class="tc-cluster tc-right">
+    <div class="tc-row">
+      <button id="tc-fine" class="tc-btn tc-small">FINE</button>
+      <button id="tc-shield" class="tc-btn tc-small">SHLD</button>
+    </div>
+    <div class="tc-row">
+      <button id="tc-wpn-prev" class="tc-btn" aria-label="Previous weapon">‹</button>
+      <span class="tc-label">WPN</span>
+      <button id="tc-wpn-next" class="tc-btn" aria-label="Next weapon">›</button>
+    </div>
+    <button id="tc-fire" class="tc-btn tc-fire">FIRE</button>
+  </div>
+</div>
+
 <script src="js/utils.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/sayings.js"></script>
@@ -169,6 +222,7 @@
 <script src="js/persistence.js"></script>
 <script src="js/shop.js"></script>
 <script src="js/game.js"></script>
+<script src="js/touch.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

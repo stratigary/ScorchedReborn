@@ -196,3 +196,68 @@ html, body {
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-track { background: #0b1220; }
 ::-webkit-scrollbar-thumb { background: #2a3a55; border-radius: 4px; }
+
+/* ===== Touch / phone ===== */
+html, body { touch-action: none; overscroll-behavior: none; }
+body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+body.touch-mode { user-select: none; -webkit-user-select: none; }
+body.touch-mode input[type="text"] { user-select: text; -webkit-user-select: text; }
+/* scrollable panels (shop list, menu on short screens) still scroll by finger */
+.overlay, .shop-items { touch-action: pan-y; }
+
+.touch-only { display: none; }
+body.touch-mode .touch-only { display: block; }
+
+#touch-controls {
+  position: fixed; inset: 0;
+  pointer-events: none; /* only the buttons take touches; drags reach the canvas */
+  z-index: 20;
+  font-family: "Lucida Console", Monaco, Consolas, monospace;
+}
+#touch-controls.hidden { display: none; }
+
+.tc-cluster {
+  position: absolute;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 8px;
+}
+.tc-left  { left:  calc(10px + env(safe-area-inset-left)); }
+.tc-right { right: calc(10px + env(safe-area-inset-right)); align-items: flex-end; }
+.tc-row { display: flex; align-items: center; gap: 6px; }
+.tc-label {
+  width: 44px; text-align: center;
+  font-size: 10px; letter-spacing: 1px; color: rgba(207, 227, 255, 0.55);
+  text-shadow: 0 1px 2px #000;
+}
+
+.tc-btn {
+  pointer-events: auto;
+  touch-action: none;
+  width: 52px; height: 52px;
+  border-radius: 50%;
+  border: 2px solid rgba(57, 255, 106, 0.55);
+  background: rgba(7, 12, 20, 0.45);
+  color: var(--neon);
+  font: inherit; font-size: 22px; line-height: 1;
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(2px);
+}
+.tc-btn.held, .tc-btn:active { background: rgba(57, 255, 106, 0.35); color: #fff; }
+.tc-btn.on { background: rgba(255, 213, 79, 0.35); border-color: var(--amber); color: var(--amber); }
+.tc-small { width: 56px; height: 34px; border-radius: 17px; font-size: 11px; letter-spacing: 1px; }
+.tc-fire {
+  width: 96px; height: 96px;
+  font-size: 18px; font-weight: bold; letter-spacing: 2px;
+  border-color: rgba(255, 82, 82, 0.8); color: #ffb3b3;
+  background: rgba(60, 8, 8, 0.5);
+}
+.tc-fire.held { background: rgba(255, 82, 82, 0.55); color: #fff; }
+.tc-pause {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%; transform: translateX(-50%);
+  width: 44px; height: 36px; border-radius: 10px; font-size: 14px;
+}
+/* while a bot or a shell has the floor, everything but pause dims */
+#touch-controls.locked .tc-cluster { opacity: 0.3; }
+#touch-controls.locked .tc-cluster .tc-btn { pointer-events: none; }

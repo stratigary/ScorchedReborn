@@ -28,6 +28,33 @@ python3 -m http.server 8000
 | X | Activate shield generator |
 | ESC | Pause (controls reference, wrap/sound toggles, volume sliders, save & quit) |
 
+### Touch controls (phones and tablets)
+
+On a touch screen the 2D game shows on-screen controls during a match:
+
+| Control | Action |
+| --- | --- |
+| Drag sideways on the battlefield | Aim turret |
+| Drag up / down on the battlefield | Set fire power |
+| ↶ ↷ / − + buttons | Aim / power, hold to keep adjusting |
+| ◀ ▶ | Drive left / right |
+| ‹ › | Cycle weapons |
+| FINE | Toggle slow, precise aiming (like SHIFT) |
+| SHLD | Shield / battery recharge |
+| FIRE | Tap to fire; hold to charge power, release to launch (slide off to cancel) |
+| ❚❚ or the back gesture | Pause |
+
+Switching away from the app pauses the match, and the screen stays on while
+you play. The 3D mode has no touch controls yet.
+
+### Install on Android
+
+The game is an installable web app (PWA) that runs full-screen in landscape
+and works offline after the first visit. Open the hosted game (for example its
+GitHub Pages URL) in Chrome on the phone, then use the ⋮ menu → **Add to Home
+screen** / **Install app**. Installing needs HTTPS, so a plain
+`http://<computer-ip>:8000` from your LAN won't offer it.
+
 ## 3D mode
 
 `3d.html` (or **PLAY IN 3D** on the 2D menu) plays the same game on a 3D

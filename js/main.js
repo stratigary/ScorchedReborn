@@ -105,6 +105,8 @@
     inMenu = false;
     elMenu.classList.add('hidden');
     elGameOver.classList.add('hidden');
+    acquireWakeLock();
+    armBackGuard();
   }
 
   function resumeMatch() {
@@ -118,6 +120,8 @@
     inMenu = false;
     elMenu.classList.add('hidden');
     elGameOver.classList.add('hidden');
+    acquireWakeLock();
+    armBackGuard();
   }
 
   btnStart.addEventListener('click', startMatch);
@@ -187,6 +191,7 @@
     inMenu = true;
     game.phase = 'idle';
     AudioEngine.stopMusic();
+    releaseWakeLock();
     if (SaveSystem.hasSave()) btnResume.classList.remove('hidden');
     else btnResume.classList.add('hidden');
   });
@@ -246,6 +251,7 @@
     game.phase = 'idle';
     AudioEngine.stopMusic();
     AudioEngine.humReset();
+    releaseWakeLock();
     elMenu.classList.remove('hidden');
     if (SaveSystem.hasSave()) btnResume.classList.remove('hidden');
   });
@@ -298,6 +304,65 @@
     charging = false;
   });
 
+  /* ---------- touch controls ---------- */
+
+  const touch = TouchControls.install({
+    keys, game, canvas,
+    startCharge() { charging = true; chargeHeld = 0; },
+    releaseFire(launch) {
+      if (!charging) return;
+      charging = false;
+      if (launch && !inMenu && !paused) game.tryFire();
+    },
+    pause() { setPaused(true); },
+  });
+
+  function controlsLive() {
+    return !inMenu && !paused && elConfirm.classList.contains('hidden') &&
+      ['aim', 'delay', 'sim', 'roundend'].includes(game.phase);
+  }
+
+  /* ---------- app lifecycle (phone / installed PWA) ---------- */
+
+  // leaving the app (home button, call, screen off) pauses the match
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      for (const k of Object.keys(keys)) keys[k] = false;
+      charging = false;
+      if (touch) touch.releaseAll();
+      if (!inMenu && !paused && game.phase !== 'over') setPaused(true);
+    } else {
+      acquireWakeLock();
+    }
+  });
+
+  // Android back button / back gesture pauses instead of leaving the game
+  function armBackGuard() {
+    if (!(history.state && history.state.guard)) history.pushState({ guard: true }, '');
+  }
+  window.addEventListener('popstate', () => {
+    if (!inMenu && game.phase !== 'over') {
+      history.pushState({ guard: true }, '');
+      setPaused(!paused);
+    }
+    // on the menu the guard entry is spent, so the next back leaves as normal
+  });
+
+  // keep the screen on during a match
+  let wakeLock = null;
+  async function acquireWakeLock() {
+    if (inMenu || !navigator.wakeLock || document.hidden) return;
+    try {
+      if (!wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch (_) { /* not allowed right now */ }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+
   function applyHeldKeys(dt) {
     if (!game.humanCanAct) { charging = false; return; }
     // hold SHIFT for surgeon-grade aim adjustments
@@ -336,6 +401,7 @@
     let dt = (now - last) / 1000;
     last = now;
     if (dt > 0.1) dt = 0.1;
+    if (touch) touch.update(controlsLive());
     if (paused) return;
 
     acc += dt;
@@ -380,4 +446,11 @@
   }
 
   requestAnimationFrame(frame);
+
+  /* offline / installable app support */
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
+    });
+  }
 })();
