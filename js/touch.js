@@ -117,7 +117,9 @@ const TouchControls = {
     /* ----- per-frame visibility / enabled state ----- */
     return {
       update(live) {
-        root.classList.toggle('hidden', !(touchMode && live));
+        const show = touchMode && live;
+        root.hidden = !show; // the attribute hides it even if the stylesheet is stale
+        root.classList.toggle('hidden', !show);
         root.classList.toggle('locked', !game.humanCanAct);
         if (!game.humanCanAct && firing) {
           firing = false;

@@ -2,9 +2,12 @@
 /* ===== Service worker: offline play + installable app =====
  * Precaches the game on install. Requests go to the network first (so a new
  * version shows up as soon as you're online) and fall back to the cache when
- * offline or when the network takes too long.
+ * offline or when the network takes too long. Network requests always check
+ * with the server instead of trusting the browser's HTTP cache: GitHub Pages
+ * lets files be cached for 10 minutes, which otherwise mixes old and new files
+ * right after a deploy.
  */
-const CACHE = 'scorched-v1';
+const CACHE = 'scorched-v2';
 const PRECACHE = [
   './',
   'index.html',
@@ -52,7 +55,7 @@ const PRECACHE = [
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c =>
     // add one by one so a single missing file can't block installation
-    Promise.all(PRECACHE.map(u => c.add(u).catch(() => {}))))
+    Promise.all(PRECACHE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {}))))
     .then(() => self.skipWaiting()));
 });
 
@@ -66,7 +69,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(caches.open(CACHE).then(async cache => {
-    const network = fetch(req).then(res => {
+    const network = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
       if (res && res.ok) cache.put(req, res.clone());
       return res;
     });

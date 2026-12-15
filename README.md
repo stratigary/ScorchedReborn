@@ -55,6 +55,10 @@ GitHub Pages URL) in Chrome on the phone, then use the ⋮ menu → **Add to Hom
 screen** / **Install app**. Installing needs HTTPS, so a plain
 `http://<computer-ip>:8000` from your LAN won't offer it.
 
+When you release changes, bump `GAME_VERSION` in `js/utils.js` and the `?v=`
+on the stylesheet and script links in `index.html` to match. The new links make
+phones fetch every file fresh instead of mixing cached old files with new ones.
+
 ## 3D mode
 
 `3d.html` (or **PLAY IN 3D** on the 2D menu) plays the same game on a 3D
