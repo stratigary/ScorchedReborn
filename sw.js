@@ -7,7 +7,7 @@
  * lets files be cached for 10 minutes, which otherwise mixes old and new files
  * right after a deploy.
  */
-const CACHE = 'scorched-v2';
+const CACHE = 'scorched-v3';
 const PRECACHE = [
   './',
   'index.html',

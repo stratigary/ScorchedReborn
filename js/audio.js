@@ -85,6 +85,9 @@ const AudioEngine = {
 
   resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
 
+  /** Silence everything while the app is in the background. */
+  suspend() { if (this.ctx && this.ctx.state === 'running') this.ctx.suspend(); },
+
   setIntensity(v) {
     this.intensity = Math.max(0, Math.min(1, v));
   },
@@ -260,7 +263,7 @@ const AudioEngine = {
     if (!this.ctx || this._musicTimer) return;
     this._step = 0;
     this._nextStepTime = this.ctx.currentTime + 0.1;
-    this._musicTimer = setInterval(() => this._schedule(), 25);
+    this._musicTimer = setInterval(() => this._schedule(), 40);
   },
 
   stopMusic() {
@@ -271,7 +274,17 @@ const AudioEngine = {
     // Scale tempo from 112 BPM to 145 BPM based on intensity
     const bpm = 112 + this.intensity * (145 - 112);
     const stepDur = 60 / bpm / 4; // 16th notes
-    while (this._nextStepTime < this.ctx.currentTime + 0.12) {
+    const now = this.ctx.currentTime;
+    // If the timer fell behind (a long frame on a phone, or the app coming
+    // back from the background), skip the missed notes instead of playing
+    // them all at once, which sounds like a sped-up jumble.
+    if (this._nextStepTime < now - 0.02) {
+      const missed = Math.ceil((now - this._nextStepTime) / stepDur);
+      this._step += missed;
+      this._nextStepTime += missed * stepDur;
+    }
+    // Schedule ahead generously so ordinary main-thread hiccups never starve it.
+    while (this._nextStepTime < now + 0.3) {
       this._playStep(this._step % 32, this._nextStepTime);
       this._nextStepTime += stepDur;
       this._step++;

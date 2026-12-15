@@ -861,6 +861,27 @@ class Game {
     t.power = Utils.clamp(t.power + dir * 34 * dt, 1, 100);
   }
 
+  /** Absolute aim for pointer / touch input. */
+  setAngle(deg) {
+    if (!this.humanCanAct) return;
+    this.activeTank.angle = Utils.clamp(deg, 0, 180);
+  }
+
+  setPower(p) {
+    if (!this.humanCanAct) return;
+    this.activeTank.power = Utils.clamp(p, 1, 100);
+  }
+
+  /** Pick an owned weapon directly (touch weapon picker). */
+  selectWeapon(id) {
+    if (!this.humanCanAct) return false;
+    const t = this.activeTank;
+    if (t.ammo(id) <= 0) return false;
+    t.selectedWeapon = id;
+    AudioEngine.click();
+    return true;
+  }
+
   drive(dir, dt) {
     if (!this.humanCanAct) return;
     this.activeTank.drive(dir, dt, this.terrain);

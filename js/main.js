@@ -315,6 +315,7 @@
       if (launch && !inMenu && !paused) game.tryFire();
     },
     pause() { setPaused(true); },
+    onLayout() { resize(); },
   });
 
   function controlsLive() {
@@ -331,7 +332,9 @@
       charging = false;
       if (touch) touch.releaseAll();
       if (!inMenu && !paused && game.phase !== 'over') setPaused(true);
+      AudioEngine.suspend();
     } else {
+      AudioEngine.resume();
       acquireWakeLock();
     }
   });
@@ -382,10 +385,29 @@
 
   /* ---------- resize: scale the fixed 1600x900 stage ---------- */
 
+  // Desktop: the whole 1600x900 stage (canvas + menus) is scaled to fit.
+  // Compact (touch screens, or small windows): only the canvas is scaled; the
+  // menus, shop and dialogs fill the real screen at their natural text size.
+  // On touch screens a column is kept free on each side for the controls.
   function resize() {
     const wrap = document.getElementById('game-wrap');
-    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
-    wrap.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const touchUI = document.body.classList.contains('touch-mode');
+    const side = touchUI ? Math.round(Utils.clamp(vw * 0.13, 100, 136)) : 0;
+    document.documentElement.style.setProperty('--tc-side', `${side}px`);
+    const scale = Math.min((vw - 2 * side) / W, vh / H);
+    const compact = touchUI || scale < 0.62;
+    document.body.classList.toggle('compact', compact);
+    if (compact) {
+      wrap.style.transform = 'none';
+      canvas.style.width = `${W * scale}px`;
+      canvas.style.height = `${H * scale}px`;
+      canvas.style.left = `${(vw - W * scale) / 2}px`;
+      canvas.style.top = `${(vh - H * scale) / 2}px`;
+    } else {
+      wrap.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      canvas.style.width = canvas.style.height = canvas.style.left = canvas.style.top = '';
+    }
   }
   window.addEventListener('resize', resize);
   resize();

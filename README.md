@@ -30,22 +30,25 @@ python3 -m http.server 8000
 
 ### Touch controls (phones and tablets)
 
-On a touch screen the 2D game shows on-screen controls during a match:
+On a touch screen the 2D game keeps a column free on each side of the
+battlefield for large controls and readouts, and shows the menus and shop at
+the phone's own text size.
 
 | Control | Action |
 | --- | --- |
-| Drag sideways on the battlefield | Aim turret |
-| Drag up / down on the battlefield | Set fire power |
-| ↶ ↷ / − + buttons | Aim / power, hold to keep adjusting |
-| ◀ ▶ | Drive left / right |
+| Drag on the battlefield | The turret points at your finger |
+| Power slider (right) | Drag up / down, or tap a spot; the big number is the current power |
+| Weapon box (left) | Shows the selected weapon and ammo; tap it to pick from a list |
 | ‹ › | Cycle weapons |
-| FINE | Toggle slow, precise aiming (like SHIFT) |
+| ↶ ↷ | Nudge the angle, hold to keep turning |
+| ◀ ▶ | Drive left / right |
+| FINE | Battlefield and slider drags become slow and precise |
 | SHLD | Shield / battery recharge |
 | FIRE | Tap to fire; hold to charge power, release to launch (slide off to cancel) |
-| ❚❚ or the back gesture | Pause |
+| PAUSE or the back gesture | Pause |
 
-Switching away from the app pauses the match, and the screen stays on while
-you play. The 3D mode has no touch controls yet.
+Switching away from the app pauses the match and its sound, and the screen
+stays on while you play. The 3D mode has no touch controls yet.
 
 ### Install on Android
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#07090f">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,7 +11,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>Scorched Reborn — Artillery Battle</title>
-<link rel="stylesheet" href="css/style.css?v=1.3.1">
+<link rel="stylesheet" href="css/style.css?v=1.3.2">
 </head>
 <body>
 <div id="game-wrap">
@@ -77,8 +77,8 @@
         &nbsp;·&nbsp; Q/E weapon &nbsp;·&nbsp; X shield/battery &nbsp;·&nbsp; SPACE fire (hold to charge) &nbsp;·&nbsp; ESC pause
       </div>
       <div class="help touch-only">
-        <b>Touch:</b> drag on the battlefield — sideways to aim, up/down for power
-        &nbsp;·&nbsp; FINE for precise aim &nbsp;·&nbsp; hold FIRE to charge
+        <b>Touch:</b> drag on the battlefield and the turret follows your finger
+        &nbsp;·&nbsp; power slider on the right &nbsp;·&nbsp; FINE for precise aim &nbsp;·&nbsp; tap the weapon to switch
       </div>
     </div>
   </div>
@@ -143,9 +143,10 @@
       </div>
       <div class="help pause-help touch-only">
         <b>Touch</b><br>
-        drag sideways &nbsp;aim turret<br>
-        drag up / down &nbsp;fire power<br>
-        FINE &nbsp;slow, precise aiming<br>
+        drag on battlefield &nbsp;turret points at your finger<br>
+        power slider &nbsp;drag up / down (right side)<br>
+        FINE &nbsp;slow, precise dragging for both<br>
+        weapon name &nbsp;tap to pick from a list<br>
         FIRE &nbsp;tap to fire — hold to charge<br>
         back gesture &nbsp;pause / resume
       </div>
@@ -177,52 +178,62 @@
 
 <!-- ============ TOUCH CONTROLS (shown on touch devices during a match) ============ -->
 <div id="touch-controls" class="hidden" hidden>
-  <button id="tc-pause" class="tc-btn tc-pause" aria-label="Pause">❚❚</button>
-  <div class="tc-cluster tc-left">
+  <div class="tc-col tc-left">
+    <button id="tc-pause" class="tc-btn tc-pause" aria-label="Pause">❚❚ PAUSE</button>
+    <button id="tc-weapon" class="tc-weapon" aria-label="Choose weapon">
+      <span class="tc-cap">WEAPON ▾</span>
+      <span id="tc-wpn-name" class="tc-wpn-name">Basic Missile</span>
+      <span id="tc-wpn-ammo" class="tc-wpn-ammo">∞</span>
+    </button>
+    <div class="tc-row">
+      <button id="tc-wpn-prev" class="tc-btn" aria-label="Previous weapon">‹</button>
+      <button id="tc-wpn-next" class="tc-btn" aria-label="Next weapon">›</button>
+    </div>
+    <div class="tc-readout"><span class="tc-cap">ANGLE</span><span id="tc-angle" class="tc-val">0°</span></div>
     <div class="tc-row">
       <button class="tc-btn" data-key="ArrowLeft" aria-label="Aim left">↶</button>
-      <span class="tc-label">AIM</span>
       <button class="tc-btn" data-key="ArrowRight" aria-label="Aim right">↷</button>
     </div>
-    <div class="tc-row">
-      <button class="tc-btn" data-key="ArrowDown" aria-label="Less power">−</button>
-      <span class="tc-label">PWR</span>
-      <button class="tc-btn" data-key="ArrowUp" aria-label="More power">+</button>
-    </div>
+    <div class="tc-readout"><span class="tc-cap">DRIVE</span><span id="tc-fuel" class="tc-cap">FUEL 0</span></div>
     <div class="tc-row">
       <button class="tc-btn" data-key="KeyA" aria-label="Drive left">◀</button>
-      <span class="tc-label">DRIVE</span>
       <button class="tc-btn" data-key="KeyD" aria-label="Drive right">▶</button>
     </div>
   </div>
-  <div class="tc-cluster tc-right">
+  <div class="tc-col tc-right">
+    <div class="tc-readout tc-wind-box"><span class="tc-cap">WIND</span><span id="tc-wind" class="tc-wind">·</span></div>
     <div class="tc-row">
-      <button id="tc-fine" class="tc-btn tc-small">FINE</button>
-      <button id="tc-shield" class="tc-btn tc-small">SHLD</button>
+      <button id="tc-fine" class="tc-btn tc-small" aria-label="Fine aim">FINE</button>
+      <button id="tc-shield" class="tc-btn tc-small" aria-label="Shield">SHLD<span id="tc-shield-n" class="tc-sub"></span></button>
     </div>
-    <div class="tc-row">
-      <button id="tc-wpn-prev" class="tc-btn" aria-label="Previous weapon">‹</button>
-      <span class="tc-label">WPN</span>
-      <button id="tc-wpn-next" class="tc-btn" aria-label="Next weapon">›</button>
+    <div class="tc-readout"><span class="tc-cap">POWER</span><span id="tc-power" class="tc-val tc-power-val">0</span></div>
+    <div id="tc-power-track" class="tc-track" aria-label="Power slider">
+      <div id="tc-power-fill" class="tc-fill"></div>
     </div>
     <button id="tc-fire" class="tc-btn tc-fire">FIRE</button>
   </div>
+  <div id="tc-picker" class="tc-picker" hidden>
+    <div class="tc-picker-panel">
+      <div class="tc-picker-head"><span>CHOOSE WEAPON</span><button id="tc-picker-close" class="tc-btn tc-small" aria-label="Close">✕</button></div>
+      <div id="tc-picker-list" class="tc-picker-list"></div>
+    </div>
+  </div>
 </div>
 
-<script src="js/utils.js?v=1.3.1"></script>
-<script src="js/audio.js?v=1.3.1"></script>
-<script src="js/sayings.js?v=1.3.1"></script>
-<script src="js/items.js?v=1.3.1"></script>
-<script src="js/terrain.js?v=1.3.1"></script>
-<script src="js/themes.js?v=1.3.1"></script>
-<script src="js/effects.js?v=1.3.1"></script>
-<script src="js/tank.js?v=1.3.1"></script>
-<script src="js/projectile.js?v=1.3.1"></script>
-<script src="js/ai.js?v=1.3.1"></script>
-<script src="js/persistence.js?v=1.3.1"></script>
-<script src="js/shop.js?v=1.3.1"></script>
-<script src="js/game.js?v=1.3.1"></script>
-<script src="js/touch.js?v=1.3.1"></script>
-<script src="js/main.js?v=1.3.1"></script>
+<script src="js/utils.js?v=1.3.2"></script>
+<script src="js/audio.js?v=1.3.2"></script>
+<script src="js/sayings.js?v=1.3.2"></script>
+<script src="js/items.js?v=1.3.2"></script>
+<script src="js/terrain.js?v=1.3.2"></script>
+<script src="js/themes.js?v=1.3.2"></script>
+<script src="js/effects.js?v=1.3.2"></script>
+<script src="js/tank.js?v=1.3.2"></script>
+<script src="js/projectile.js?v=1.3.2"></script>
+<script src="js/ai.js?v=1.3.2"></script>
+<script src="js/persistence.js?v=1.3.2"></script>
+<script src="js/shop.js?v=1.3.2"></script>
+<script src="js/game.js?v=1.3.2"></script>
+<script src="js/touch.js?v=1.3.2"></script>
+<script src="js/main.js?v=1.3.2"></script>
 </body>
 </html>
