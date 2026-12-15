@@ -6,6 +6,7 @@
   const ctx = canvas.getContext('2d');
 
   const game = new Game();
+  window.__scorched = { game }; // handy for debugging / tests
   const shop = new ShopUI();
   window.game = game; // console/debug access
   document.getElementById('game-version').textContent = GAME_VERSION;
@@ -318,12 +319,13 @@
   /* ---------- resize: scale the fixed 1600x900 stage ---------- */
 
   function resize() {
-    const wrap = document.getElementById('game-wrap');
-    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
-    wrap.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    Mobile.fitStage(document.getElementById('game-wrap'), W, H);
   }
   window.addEventListener('resize', resize);
   resize();
+
+  // on-screen controls for touch screens (they press the keys handled above)
+  Mobile.controls({ mode: '2d', inMatch: () => !inMenu, canAct: () => game.humanCanAct });
 
   /* ---------- main loop (fixed timestep) ---------- */
 

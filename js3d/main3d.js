@@ -26,7 +26,7 @@
 
   const QUALITY_KEY = 'scorched_reborn_3d_quality';
   let quality = 'high';
-  try { quality = localStorage.getItem(QUALITY_KEY) || 'high'; } catch (e) { /* ignore */ }
+  try { quality = localStorage.getItem(QUALITY_KEY) || (Mobile.touch ? 'medium' : 'high'); } catch (e) { /* ignore */ }
   document.getElementById('opt-quality').value = quality;
   renderer.setQuality(quality);
 
@@ -412,19 +412,36 @@
 
   /* ---------- mouse: orbit / zoom ---------- */
 
-  let dragging = false, lastX = 0, lastY = 0;
+  // one pointer orbits; two fingers pinch to zoom
+  let dragging = false, lastX = 0, lastY = 0, pinchDist = 0;
+  const pointers = new Map();
+  const pinchSpan = () => { const [a, b] = Array.from(pointers.values()); return Math.hypot(a.x - b.x, a.y - b.y); };
   glCanvas.addEventListener('contextmenu', e => e.preventDefault());
   glCanvas.addEventListener('pointerdown', e => {
-    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    dragging = pointers.size === 1; lastX = e.clientX; lastY = e.clientY;
+    if (pointers.size === 2) pinchDist = pinchSpan();
     glCanvas.setPointerCapture(e.pointerId);
   });
   glCanvas.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const d = pinchSpan();
+      if (!inMenu && pinchDist > 0) renderer.zoomBy((pinchDist - d) * 2);
+      pinchDist = d;
+      return;
+    }
     if (!dragging) return;
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
     if (!inMenu) renderer.orbitBy(dx, dy);
   });
-  const endDrag = (e) => { dragging = false; try { glCanvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ } };
+  const endDrag = (e) => {
+    pointers.delete(e.pointerId);
+    dragging = false; pinchDist = 0;
+    try { glCanvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  };
   glCanvas.addEventListener('pointerup', endDrag);
   glCanvas.addEventListener('pointercancel', endDrag);
   glCanvas.addEventListener('wheel', e => {
@@ -435,9 +452,7 @@
   /* ---------- resize: scale the 1600x900 stage, render at device resolution ---------- */
 
   function resize() {
-    const wrap = document.getElementById('game-wrap');
-    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
-    wrap.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    const scale = Mobile.fitStage(document.getElementById('game-wrap'), W, H);
     const dpr = window.devicePixelRatio || 1;
     const cap = quality === 'high' ? 2 : quality === 'medium' ? 1.25 : 0.85;
     const pr = Utils.clamp(scale * dpr, 0.5, cap);
@@ -446,6 +461,9 @@
   }
   window.addEventListener('resize', resize);
   resize();
+
+  // on-screen controls for touch screens (they press the keys handled above)
+  Mobile.controls({ mode: '3d', inMatch: () => !inMenu && !replay, canAct: () => game.humanCanAct });
 
   /* ---------- main loop ---------- */
 

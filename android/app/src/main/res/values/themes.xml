@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="stage_black">#FF07090F</color>
+    <color name="icon_background">#FF0E1626</color>
+    <style name="Theme.ScorchedReborn" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/stage_black</item>
+        <item name="android:statusBarColor">@color/stage_black</item>
+        <item name="android:navigationBarColor">@color/stage_black</item>
+    </style>
+</resources>

@@ -196,3 +196,95 @@ html, body {
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-track { background: #0b1220; }
 ::-webkit-scrollbar-thumb { background: #2a3a55; border-radius: 4px; }
+
+/* ===== Phones and tablets (js/mobile.js) ===== */
+#game-wrap { position: fixed; }
+/* menus grow when the stage is drawn small (--ui-zoom is set from the stage scale) */
+.panel { zoom: var(--ui-zoom, 1); }
+.shop-panel { zoom: var(--ui-zoom-wide, 1); }
+html.touch #game, html.touch #gl { touch-action: none; }
+html.touch .help, html.touch #spectate kbd { display: none; }
+html.touch .btn, html.touch .tab, html.touch .buy-btn { -webkit-tap-highlight-color: transparent; }
+
+#touch-ui {
+  --tc: clamp(40px, 11.5vh, 64px);
+  --edge: 8px;
+  position: fixed; inset: 0; z-index: 50;
+  pointer-events: none;
+  font-family: "Lucida Console", Monaco, Consolas, monospace;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+#touch-ui.tc-hidden { display: none; }
+/* not your turn: the aim and drive pads fade and stop taking touches */
+#touch-ui.tc-idle .tc-left, #touch-ui.tc-idle .tc-aim, #touch-ui.tc-idle .tc-wpn,
+#touch-ui.tc-idle .tc-shield, #touch-ui.tc-idle .tc-fine, #touch-ui.tc-idle .tc-fire { opacity: 0.22; pointer-events: none; }
+
+.tc-btn {
+  pointer-events: auto; touch-action: none;
+  width: var(--tc); height: var(--tc);
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(8, 14, 26, 0.32); color: rgba(225, 238, 255, 0.92);
+  border: 1px solid rgba(127, 212, 255, 0.34); border-radius: 12px;
+  font: inherit; font-size: calc(var(--tc) * 0.32); letter-spacing: 1px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  -webkit-tap-highlight-color: transparent; outline: none; padding: 0;
+}
+.tc-btn.down { background: rgba(57, 255, 106, 0.35); border-color: #39ff6a; color: #fff; }
+
+.tc-lcol, .tc-rcol {
+  position: absolute; top: calc(var(--edge) + env(safe-area-inset-top));
+  display: flex; flex-direction: column; gap: 6px; align-items: center;
+}
+.tc-lcol { left: calc(var(--edge) + env(safe-area-inset-left)); }
+.tc-rcol { right: calc(var(--edge) + env(safe-area-inset-right)); bottom: calc(var(--edge) + env(safe-area-inset-bottom)); }
+.tc-lcol .tc-btn, .tc-rcol .tc-btn:not(.tc-fire) {
+  width: calc(var(--tc) * 1.25); height: calc(var(--tc) * 0.74); font-size: calc(var(--tc) * 0.27);
+}
+.tc-replay { font-size: calc(var(--tc) * 0.22) !important; }
+.tc-fine.on { background: rgba(255, 213, 79, 0.3); border-color: #ffd54f; color: #ffd54f; }
+.tc-fire {
+  margin-top: auto;
+  width: calc(var(--tc) * 1.5); height: calc(var(--tc) * 1.5); border-radius: 50%;
+  background: rgba(90, 16, 16, 0.5); border: 2px solid #ff5252; color: #ffc0c0;
+  font-size: calc(var(--tc) * 0.32); letter-spacing: 2px;
+}
+.tc-fire.down { background: rgba(255, 82, 82, 0.55); color: #fff; border-color: #fff; }
+
+.tc-left { position: absolute; left: calc(var(--edge) + env(safe-area-inset-left)); bottom: calc(var(--edge) + env(safe-area-inset-bottom)); }
+.tc-aim {
+  position: absolute; bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+  right: calc(var(--edge) * 2 + var(--tc) * 1.5 + env(safe-area-inset-right));
+  display: flex; align-items: flex-end; gap: 6px;
+}
+.tc-cross {
+  display: grid; gap: 3px;
+  grid-template-columns: repeat(3, var(--tc)); grid-template-rows: repeat(3, var(--tc));
+}
+.tc-cross .tc-n { grid-area: 1 / 2; }
+.tc-cross .tc-w { grid-area: 2 / 1; }
+.tc-cross .tc-e { grid-area: 2 / 3; }
+.tc-cross .tc-s { grid-area: 3 / 2; }
+.tc-title {
+  grid-area: 2 / 2; display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--tc) * 0.2); letter-spacing: 1px; color: rgba(207, 227, 255, 0.5);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.tc-mode-2d .tc-cross .tc-btn { font-size: calc(var(--tc) * 0.26); }
+.tc-power { display: flex; flex-direction: column; gap: 3px; }
+.tc-power .tc-btn { font-size: calc(var(--tc) * 0.24); }
+
+/* small touch screens: START sits under the title instead of below the scroll */
+html.touch .menu-panel { display: flex; flex-direction: column; }
+html.touch .menu-panel > * { order: 2; }
+html.touch .menu-panel > .title, html.touch .menu-panel > .version, html.touch .menu-panel > .tagline { order: 0; }
+html.touch .menu-panel > .menu-buttons { order: 1; margin-bottom: 14px; }
+html.touch .menu-panel > .tagline { margin-bottom: 12px; }
+#rotate-hint { display: none; }
+@media (orientation: portrait) and (max-width: 700px) {
+  html.touch #rotate-hint {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    position: fixed; inset: 0; z-index: 100; background: rgba(4, 7, 12, 0.94);
+    color: #cfe3ff; font-size: 16px; letter-spacing: 2px; text-align: center; padding: 30px;
+  }
+  html.touch #rotate-hint div { font-size: 64px; color: #39ff6a; }
+}

@@ -426,7 +426,9 @@ class HUD3D {
       this._rebuildMini();
       this._miniTimer = 0.4;
     }
-    const S = 196, x0 = 1600 - S - 14, y0 = 900 - S - 14;
+    // touch screens: top-left under the player panel, clear of the on-screen aim pad
+    const touch = typeof Mobile !== 'undefined' && Mobile.touch;
+    const S = 196, x0 = touch ? 10 : 1600 - S - 14, y0 = touch ? 182 : 900 - S - 14;
     const k = S / MAP3D;
     ctx.save();
     this._panel(ctx, x0 - 6, y0 - 6, S + 12, S + 12);
@@ -502,6 +504,7 @@ class HUD3D {
   _drawHelp(ctx, dt) {
     const g = this.game;
     if (!g.humanCanAct) return;
+    if (typeof Mobile !== 'undefined' && Mobile.touch) return;   // the on-screen buttons say it
     this.showHelp = Math.max(0, this.showHelp - dt);
     const a = 0.35 + 0.65 * Utils.clamp(this.showHelp / 1.5, 0, 1);
     ctx.save();
