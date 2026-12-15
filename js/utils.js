@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Global constants & helpers ===== */
 
-const GAME_VERSION = 'v1.3.2'; // shown under the menu title; bump on release
+const GAME_VERSION = 'v1.3.3'; // shown under the menu title; bump on release
 
 /* ===== Economy & shield balance (shared by the 2D and 3D games) ===== */
 const BALANCE = {

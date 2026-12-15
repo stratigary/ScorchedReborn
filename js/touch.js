@@ -122,9 +122,13 @@ const TouchControls = {
     fireBtn.addEventListener('pointercancel', fireUp);
 
     /* ----- battlefield: the turret follows your finger ----- */
+    // screen point -> 1600x900 stage point; the canvas picture is letterboxed
+    // inside its box (object-fit: contain), so find where the picture sits
     const toStage = (e) => {
       const r = canvas.getBoundingClientRect();
-      return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+      const s = Math.min(r.width / W, r.height / H);
+      const ox = r.left + (r.width - W * s) / 2, oy = r.top + (r.height - H * s) / 2;
+      return { x: (e.clientX - ox) / s, y: (e.clientY - oy) / s };
     };
     function aimAt(e) {
       const t = game.activeTank;

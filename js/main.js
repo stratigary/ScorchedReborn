@@ -386,28 +386,19 @@
   /* ---------- resize: scale the fixed 1600x900 stage ---------- */
 
   // Desktop: the whole 1600x900 stage (canvas + menus) is scaled to fit.
-  // Compact (touch screens, or small windows): only the canvas is scaled; the
-  // menus, shop and dialogs fill the real screen at their natural text size.
-  // On touch screens a column is kept free on each side for the controls.
+  // Compact (touch screens, or small windows): the stylesheet does the layout.
+  // The canvas is fitted by the browser (object-fit) between the touch
+  // columns, and the menus, shop and dialogs fill the real screen with text
+  // sized from the screen itself. Nothing here measures the screen in that
+  // mode, because some phones report sizes that don't match what's shown.
   function resize() {
     const wrap = document.getElementById('game-wrap');
-    const vw = window.innerWidth, vh = window.innerHeight;
     const touchUI = document.body.classList.contains('touch-mode');
-    const side = touchUI ? Math.round(Utils.clamp(vw * 0.13, 100, 136)) : 0;
-    document.documentElement.style.setProperty('--tc-side', `${side}px`);
-    const scale = Math.min((vw - 2 * side) / W, vh / H);
+    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
     const compact = touchUI || scale < 0.62;
     document.body.classList.toggle('compact', compact);
-    if (compact) {
-      wrap.style.transform = 'none';
-      canvas.style.width = `${W * scale}px`;
-      canvas.style.height = `${H * scale}px`;
-      canvas.style.left = `${(vw - W * scale) / 2}px`;
-      canvas.style.top = `${(vh - H * scale) / 2}px`;
-    } else {
-      wrap.style.transform = `translate(-50%, -50%) scale(${scale})`;
-      canvas.style.width = canvas.style.height = canvas.style.left = canvas.style.top = '';
-    }
+    document.documentElement.classList.toggle('compact', compact);
+    wrap.style.transform = compact ? 'none' : `translate(-50%, -50%) scale(${scale})`;
   }
   window.addEventListener('resize', resize);
   resize();
