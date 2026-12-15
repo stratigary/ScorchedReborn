@@ -16,6 +16,38 @@ python3 -m http.server 8000
 # then visit http://localhost:8000
 ```
 
+### Android app and touch screens
+
+There's an Android app with both the 2D and 3D games in it:
+**[download ScorchedReborn.apk](https://github.com/stratigary/ScorchedReborn/releases/download/android-latest/ScorchedReborn.apk)**.
+Open the link on your phone, open the download, and allow installing from your
+browser if Android asks. New versions install over the old one and keep your
+saves.
+
+The app (`android/`) is a full-screen, landscape WebView that carries its own
+copy of the game and serves it from a local https address, so it plays offline
+and WebGL, Web Audio and saved matches work as on the web. The back button
+pauses (or closes a dialog, or goes back from 3D to the 2D menu), and the game
+pauses and goes quiet when you switch away. GitHub Actions
+(`.github/workflows/android.yml`) builds it on every change to the game; pushes
+to `main` update the download. To build it yourself, open `android/` in Android
+Studio, or run `./gradlew assembleRelease` there with the Android SDK installed.
+It's signed with `android/sideload.keystore`, a key that ships with the source
+on purpose so every build installs over the last one: fine for sideloading, but
+use your own private key before publishing to a store.
+
+On phones and tablets (in the app or a mobile browser) the game shows on-screen
+controls, and in 3D you drag with one finger to orbit and pinch to zoom:
+
+| Button | 2D | 3D |
+| --- | --- | --- |
+| left pad | ◀ ▶ drive | ▲ ▼ drive, ⟲ ⟳ steer |
+| right pad | ◀ ▶ aim, PWR+ / PWR− power | ◀ ▶ turret, ▲ ▼ elevation; PWR+ / PWR− beside it |
+| FIRE | tap to fire, hold to charge power | same |
+| WPN ▲ / WPN ▼, 🛡 | cycle weapons, shield (again: battery) | same |
+| FINE | small, precise aim steps while it's lit | same |
+| ⏸ / 🎥 / ⟲ REPLAY | pause | pause, camera mode, replay the last shot |
+
 ### Controls
 
 | Key | Action |
@@ -241,6 +273,7 @@ js/
   shop.js         intermission shop UI
   game.js         round/turn state machine, combat resolution, HUD, render
   main.js         bootstrap, input, menus, fixed-step game loop
+  mobile.js       phones: stage fit, bigger menus, on-screen controls, app back button
 tests/smoke.js    headless smoke test (node tests/smoke.js)
 
 3d.html           3D shell (loads the shared js/ modules, then js3d/)
@@ -272,6 +305,8 @@ sfx.js            weapon sound engine (HybridTankSFX): launch/special/impact per
                   whistles, roller rumble, nuke sirens; loaded by 3d.html
 audio/            optional .mp3 samples for sfx.js (see its README)
 sounds/           optional recorded sound effects for the 3D mode (see its README)
+android/          the Android app: a WebView that bundles the game (built by
+                  .github/workflows/android.yml, or Android Studio)
 ```
 
 ## Testing
